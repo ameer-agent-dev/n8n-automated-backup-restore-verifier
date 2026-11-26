@@ -1,0 +1,287 @@
+[
+  {
+    "updatedAt": "2026-11-26T06:47:05.056Z",
+    "createdAt": "2026-11-26T04:08:57.895Z",
+    "id": "GudithMjTqsF8u9v",
+    "name": "Execute Cleanroom Restore and SQL Assertions",
+    "description": "Restores backup dumps into an isolated ephemeral clean-room PostgreSQL database, verifies row-count/smoke assertions, measures RTO, and guarantees cleanup.",
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "4ffc5133-29ca-45f7-a435-4435ccb6101e",
+        "name": "When Executed by Parent",
+        "type": "n8n-nodes-base.executeWorkflowTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "inputSource": "workflowInputs",
+          "workflowInputs": {
+            "values": [
+              {
+                "name": "drill_id",
+                "type": "string"
+              },
+              {
+                "name": "target_key",
+                "type": "string"
+              },
+              {
+                "name": "bucket_name",
+                "type": "string"
+              },
+              {
+                "name": "object_key",
+                "type": "string"
+              },
+              {
+                "name": "expected_tables_json",
+                "type": "string"
+              },
+              {
+                "name": "smoke_query",
+                "type": "string"
+              },
+              {
+                "name": "simulated_delay_seconds",
+                "type": "number"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "97d4123e-163e-4ba4-8756-f558bdfc4586",
+        "name": "Run Isolated Cleanroom Restore",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          224,
+          0
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ ($env.PROJ02_CLEANROOM_RUNNER_URL || 'http://proj02-cleanroom-runner:8102') + '/cleanroom/restore' }}",
+          "sendBody": true,
+          "contentType": "json",
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ drill_id: $('When Executed by Parent').item.json.drill_id, bucket: $('When Executed by Parent').item.json.bucket_name || 'backups-immutable', object_key: $('When Executed by Parent').item.json.object_key, expected_tables: $('When Executed by Parent').item.json.expected_tables_json || '{}', smoke_query: $('When Executed by Parent').item.json.smoke_query || 'SELECT 1 AS ok', simulated_delay_seconds: Number($('When Executed by Parent').item.json.simulated_delay_seconds || 0) }) }}",
+          "options": {
+            "response": {
+              "response": {
+                "responseFormat": "json"
+              }
+            },
+            "timeout": 120000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 1000
+      },
+      {
+        "id": "817110fa-99f0-4997-bc56-2b0bd99d80fa",
+        "name": "Persist Cleanroom Restore State",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          448,
+          0
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "UPDATE proj02_backup.restore_drills SET cleanroom_db_name = $2, cleanroom_cleaned = $3, restore_success = $4, restore_elapsed_seconds = $5, sql_assertions_passed = $6, sql_assertion_details = $7::jsonb, status = CASE WHEN $4 AND $6 THEN 'restored' ELSE 'restore_failed' END, error_message = COALESCE(NULLIF($8, ''), error_message), updated_at = NOW() WHERE drill_id = $1 RETURNING drill_id, status, cleanroom_db_name, cleanroom_cleaned, restore_success, restore_elapsed_seconds, sql_assertions_passed, error_message;",
+          "options": {
+            "queryReplacement": "={{ [$('When Executed by Parent').item.json.drill_id, String($('Run Isolated Cleanroom Restore').item.json.cleanroom_db_name || ''), Boolean($('Run Isolated Cleanroom Restore').item.json.cleanroom_cleaned), Boolean($('Run Isolated Cleanroom Restore').item.json.restore_success), Number($('Run Isolated Cleanroom Restore').item.json.restore_elapsed_seconds || 0), Boolean($('Run Isolated Cleanroom Restore').item.json.sql_assertions_passed), JSON.stringify($('Run Isolated Cleanroom Restore').item.json.sql_assertion_details || {}), String($('Run Isolated Cleanroom Restore').item.json.error_message || '')] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 1000
+      },
+      {
+        "id": "1b2fd752-bd2f-4cf9-8eec-0abff4469704",
+        "name": "Return Cleanroom Result",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          672,
+          0
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "cr-drill",
+                "name": "drill_id",
+                "value": "={{ $('When Executed by Parent').item.json.drill_id }}",
+                "type": "string"
+              },
+              {
+                "id": "cr-status",
+                "name": "status",
+                "value": "={{ $('Persist Cleanroom Restore State').item.json.status }}",
+                "type": "string"
+              },
+              {
+                "id": "cr-db",
+                "name": "cleanroom_db_name",
+                "value": "={{ $('Run Isolated Cleanroom Restore').item.json.cleanroom_db_name || '' }}",
+                "type": "string"
+              },
+              {
+                "id": "cr-clean",
+                "name": "cleanroom_cleaned",
+                "value": "={{ Boolean($('Run Isolated Cleanroom Restore').item.json.cleanroom_cleaned) }}",
+                "type": "boolean"
+              },
+              {
+                "id": "cr-orph",
+                "name": "orphan_dbs_remaining",
+                "value": "={{ Number($('Run Isolated Cleanroom Restore').item.json.orphan_dbs_remaining ?? 0) }}",
+                "type": "number"
+              },
+              {
+                "id": "cr-ok",
+                "name": "restore_success",
+                "value": "={{ Boolean($('Run Isolated Cleanroom Restore').item.json.restore_success) }}",
+                "type": "boolean"
+              },
+              {
+                "id": "cr-sec",
+                "name": "restore_elapsed_seconds",
+                "value": "={{ Number($('Run Isolated Cleanroom Restore').item.json.restore_elapsed_seconds || 0) }}",
+                "type": "number"
+              },
+              {
+                "id": "cr-sql",
+                "name": "sql_assertions_passed",
+                "value": "={{ Boolean($('Run Isolated Cleanroom Restore').item.json.sql_assertions_passed) }}",
+                "type": "boolean"
+              },
+              {
+                "id": "cr-det",
+                "name": "sql_assertion_details",
+                "value": "={{ $('Run Isolated Cleanroom Restore').item.json.sql_assertion_details || {} }}",
+                "type": "object"
+              },
+              {
+                "id": "cr-err",
+                "name": "error_message",
+                "value": "={{ $('Run Isolated Cleanroom Restore').item.json.error_message || '' }}",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "connections": {
+      "When Executed by Parent": {
+        "main": [
+          [
+            {
+              "node": "Run Isolated Cleanroom Restore",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Run Isolated Cleanroom Restore": {
+        "main": [
+          [
+            {
+              "node": "Persist Cleanroom Restore State",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Persist Cleanroom Restore State": {
+        "main": [
+          [
+            {
+              "node": "Return Cleanroom Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "availableInMCP": true,
+      "errorWorkflow": "nJN1Pv51aiaPjy79"
+    },
+    "staticData": null,
+    "meta": {
+      "aiBuilderAssisted": true,
+      "builderVariant": "mcp"
+    },
+    "nodeGroups": [],
+    "pinData": null,
+    "versionId": "16323285-0633-4821-aa4c-798b1cb51edd",
+    "activeVersionId": "16323285-0633-4821-aa4c-798b1cb51edd",
+    "versionCounter": 2,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [
+      {
+        "updatedAt": "2026-11-26T04:00:15.445Z",
+        "createdAt": "2026-11-26T04:00:15.445Z",
+        "id": "xPDPA8oc8k6z2tyT",
+        "name": "subworkflow"
+      },
+      {
+        "updatedAt": "2026-11-26T06:43:58.438Z",
+        "createdAt": "2026-11-26T06:43:58.438Z",
+        "id": "OfHueVDGJ34OGiLe",
+        "name": "proj02"
+      },
+      {
+        "updatedAt": "2026-11-26T06:43:58.452Z",
+        "createdAt": "2026-11-26T06:43:58.452Z",
+        "id": "JruIc88bMs6VfHGI",
+        "name": "backup-audit"
+      }
+    ],
+    "shared": [
+      {
+        "updatedAt": "2026-11-26T04:08:57.895Z",
+        "createdAt": "2026-11-26T04:08:57.895Z",
+        "role": "workflow:owner",
+        "workflowId": "GudithMjTqsF8u9v",
+        "projectId": "xijPJHRZH6z7wTq3",
+        "project": {
+          "updatedAt": "2026-11-26T02:47:41.107Z",
+          "createdAt": "2026-11-26T02:19:55.645Z",
+          "id": "xijPJHRZH6z7wTq3",
+          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": "v1.0.0 Production",
+      "description": "Publish Proj 02 Sub-WF 2 Execute Cleanroom Restore and SQL Assertions"
+    }
+  }
+]

@@ -1,0 +1,65 @@
+name: n8n-02-cleanroom-backup-restore-drill
+
+services:
+  proj02-cleanroom-pg:
+    image: postgres:16.8-alpine
+    container_name: proj02-cleanroom-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${CLEANROOM_PG_USER:-cleanroom_admin}
+      POSTGRES_PASSWORD: ${CLEANROOM_PG_PASSWORD:?CLEANROOM_PG_PASSWORD must be set in .env}
+      TZ: ${TIMEZONE:-UTC}
+    # Strictly internal only — NO host port 5432 exposure (zero conflict with shared-postgres)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - proj02_cleanroom_net
+
+  proj02-cleanroom-runner:
+    build:
+      context: ./cleanroom-runner
+      dockerfile: Dockerfile
+    image: n8n-proj02-cleanroom-runner:1.0.0
+    container_name: proj02-cleanroom-runner
+    restart: unless-stopped
+    depends_on:
+      proj02-cleanroom-pg:
+        condition: service_healthy
+    environment:
+      MINIO_ENDPOINT_URL: ${MINIO_ENDPOINT_URL:-http://minio:9000}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set in .env}
+      CLEANROOM_PG_HOST: proj02-cleanroom-pg
+      CLEANROOM_PG_PORT: "5432"
+      CLEANROOM_PG_USER: ${CLEANROOM_PG_USER:-cleanroom_admin}
+      CLEANROOM_PG_PASSWORD: ${CLEANROOM_PG_PASSWORD:?CLEANROOM_PG_PASSWORD must be set in .env}
+      AUDIT_KEY_DIR: /var/lib/proj02-keys
+      TZ: ${TIMEZONE:-UTC}
+    ports:
+      - "${PROJ02_RUNNER_PORT:-8102}:8102"
+    volumes:
+      - proj02_signing_keys:/var/lib/proj02-keys
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - proj02_cleanroom_net
+      - n8n_shared_infra
+
+volumes:
+  proj02_signing_keys:
+
+networks:
+  proj02_cleanroom_net:
+    driver: bridge
+    internal: true
+  n8n_shared_infra:
+    external: true

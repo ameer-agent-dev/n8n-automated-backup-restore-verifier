@@ -1,0 +1,36 @@
+# Environment & Secrets (NEVER commit!)
+.env
+.env.*
+!.env.example
+.shared.env
+*.local.env
+
+# Cryptographic keys & detached runtime signatures (NEVER commit!)
+*.key
+*.pem
+*.crt
+*.p12
+*.sig
+keys/
+secrets/
+
+# Generated runtime artifacts & dumps
+*.dump
+*.sql.gz
+*.pdf
+tmp/
+artifacts/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

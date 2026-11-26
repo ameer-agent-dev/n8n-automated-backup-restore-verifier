@@ -1,0 +1,1234 @@
+[
+  {
+    "updatedAt": "2026-11-26T06:47:06.523Z",
+    "createdAt": "2026-11-26T06:45:40.107Z",
+    "id": "Nd4WsNFg1bHRM9wB",
+    "name": "Orchestrate Cleanroom Backup Restore Drill",
+    "description": "Orchestrates scheduled and webhook-triggered backup integrity and clean-room restore drills across MinIO Object Lock pre-check, isolated Postgres restore, RTO drift detection, and signed PDF evidence.",
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "fe7047e7-67b8-4647-b150-6aa25090df38",
+        "name": "Manual Drill Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "p02/run",
+          "responseMode": "responseNode"
+        },
+        "webhookId": "02578e73-de10-480e-bf1a-a6b90af15a35"
+      },
+      {
+        "id": "1aec5652-cf3b-40e3-baf6-fdbb4bca6df4",
+        "name": "Validate Drill Request",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          272,
+          224
+        ],
+        "parameters": {
+          "mode": "manual",
+          "includeOtherFields": false,
+          "assignments": {
+            "assignments": [
+              {
+                "id": "req-val",
+                "name": "request",
+                "value": "={{ (() => { const REQUIRED_SCHEMA = { type: \"object\", required: [\"target_key\"], properties: { target_key: { type: \"string\", description: \"Registered backup target key (e.g. prod-erp-pg)\" }, simulated_delay_seconds: { type: \"number\", minimum: 0, maximum: 30, description: \"Optional controlled test delay in seconds for RTO drift drills\" }, idempotency_key: { type: \"string\", description: \"Optional deduplication key to prevent duplicate drills\" } } }; const isWebhook = Boolean($json.webhookUrl || ($json.headers && typeof $json.headers === \"object\")); if (!isWebhook) { return { valid: true, trigger_source: \"schedule\", target_key: \"\", simulated_delay_seconds: 0, idempotency_key: \"\", validationError: null, details: {}, requiredSchema: REQUIRED_SCHEMA }; } const body = ($json.body && typeof $json.body === \"object\") ? $json.body : $json; const details = {}; const targetKey = String(body.target_key || \"\").trim(); const delayRaw = body.simulated_delay_seconds === undefined || body.simulated_delay_seconds === null || body.simulated_delay_seconds === \"\" ? 0 : Number(body.simulated_delay_seconds); const idemKey = String(body.idempotency_key || \"\").trim(); if (!targetKey) details.target_key = \"Missing required field target_key\"; if (!Number.isFinite(delayRaw) || delayRaw < 0 || delayRaw > 30) details.simulated_delay_seconds = \"simulated_delay_seconds must be a number between 0 and 30\"; const keys = Object.keys(details); if (keys.length > 0) { return { valid: false, trigger_source: \"webhook\", target_key: targetKey, simulated_delay_seconds: 0, idempotency_key: idemKey, validationError: \"Validation failed (\" + keys.length + \" issues)\", details: details, requiredSchema: REQUIRED_SCHEMA }; } return { valid: true, trigger_source: \"webhook\", target_key: targetKey, simulated_delay_seconds: delayRaw, idempotency_key: idemKey, validationError: null, details: {}, requiredSchema: REQUIRED_SCHEMA }; })() }}",
+                "type": "object"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "e280291b-a025-4ae0-8f24-75bf800d5746",
+        "name": "Is Request Valid?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          496,
+          224
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Validate Drill Request').item.json.request.valid }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                },
+                "rightValue": ""
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "f193d9a1-9c41-4ea3-a09e-2f07bb3bff95",
+        "name": "Load Target and 30d RTO Baseline",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          800,
+          880
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "SELECT t.target_id, t.target_key, t.display_name, t.bucket_name, t.object_key, t.canary_key, t.manifest_key, t.expected_tables::text AS expected_tables_json, t.smoke_query, t.max_canary_age_hours::float8 AS max_canary_age_hours, t.required_lock_mode, t.rto_sla_seconds::float8 AS rto_sla_seconds, t.downtime_cost_per_hour_usd, COALESCE((SELECT ROUND(AVG(b.measured_seconds)::numeric, 3) FROM proj02_backup.rto_baselines b WHERE b.target_id = t.target_id AND b.recorded_at >= NOW() - INTERVAL '30 days'), 0)::float8 AS rto_baseline_seconds FROM proj02_backup.backup_targets t WHERE ($1 = 'schedule' AND t.enabled = TRUE) OR ($1 = 'webhook' AND t.target_key = $2) ORDER BY t.target_id;",
+          "options": {
+            "queryReplacement": "={{ [$('Validate Drill Request').item.json.request.trigger_source, $('Validate Drill Request').item.json.request.target_key] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 1000,
+        "alwaysOutputData": true,
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "b4aea4f4-5b6a-4d86-a63a-093cf440aa5a",
+        "name": "Target Found?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1024,
+          800
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Load Target and 30d RTO Baseline').item.json.target_key || '' }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "notEmpty",
+                  "singleValue": true
+                },
+                "rightValue": ""
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "a7b32e24-3cd8-4034-9ea9-9586e6273cfb",
+        "name": "Create Idempotent Drill Record",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          1248,
+          704
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "WITH ins AS (INSERT INTO proj02_backup.restore_drills (drill_id, target_id, execution_id, idempotency_key, trigger_source, status, rto_baseline_seconds) VALUES ($1, $2, $3, $4, $5, 'queued', $6) ON CONFLICT (idempotency_key) DO NOTHING RETURNING drill_id, target_id, status, rto_baseline_seconds::float8 AS rto_baseline_seconds, TRUE AS is_new) SELECT drill_id, target_id, status, rto_baseline_seconds, is_new FROM ins UNION ALL SELECT drill_id, target_id, status, rto_baseline_seconds::float8 AS rto_baseline_seconds, FALSE AS is_new FROM proj02_backup.restore_drills WHERE idempotency_key = $4 LIMIT 1;",
+          "options": {
+            "queryReplacement": "={{ ['drill-' + $('Load Target and 30d RTO Baseline').item.json.target_key + '-' + $execution.id, Number($('Load Target and 30d RTO Baseline').item.json.target_id), String($execution.id), $('Validate Drill Request').item.json.request.idempotency_key || ('drill-' + $('Load Target and 30d RTO Baseline').item.json.target_key + '-' + $execution.id), $('Validate Drill Request').item.json.request.trigger_source, Number($('Load Target and 30d RTO Baseline').item.json.rto_baseline_seconds || 0)] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 1000,
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "1e068caf-b7e1-4189-9b4f-2a5db1ec60dc",
+        "name": "Is New Drill?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1472,
+          640
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Create Idempotent Drill Record').item.json.is_new }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                },
+                "rightValue": ""
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "393c671a-88e4-41aa-8bfe-becaae6c0f17",
+        "name": "Execute Sub-WF 1 Precheck",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          1696,
+          544
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "LwqzJpUE9MBhXbRC"
+          },
+          "mode": "each",
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "drill_id": "={{ $('Create Idempotent Drill Record').item.json.drill_id }}",
+              "target_key": "={{ $('Load Target and 30d RTO Baseline').item.json.target_key }}",
+              "bucket_name": "={{ $('Load Target and 30d RTO Baseline').item.json.bucket_name }}",
+              "object_key": "={{ $('Load Target and 30d RTO Baseline').item.json.object_key }}",
+              "canary_key": "={{ $('Load Target and 30d RTO Baseline').item.json.canary_key }}",
+              "manifest_key": "={{ $('Load Target and 30d RTO Baseline').item.json.manifest_key }}",
+              "max_canary_age_hours": "={{ Number($('Load Target and 30d RTO Baseline').item.json.max_canary_age_hours || 24) }}",
+              "required_lock_mode": "={{ $('Load Target and 30d RTO Baseline').item.json.required_lock_mode || 'GOVERNANCE' }}"
+            },
+            "schema": [
+              {
+                "id": "drill_id",
+                "displayName": "drill_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "target_key",
+                "displayName": "target_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "bucket_name",
+                "displayName": "bucket_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "object_key",
+                "displayName": "object_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "canary_key",
+                "displayName": "canary_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "manifest_key",
+                "displayName": "manifest_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "max_canary_age_hours",
+                "displayName": "max_canary_age_hours",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              },
+              {
+                "id": "required_lock_mode",
+                "displayName": "required_lock_mode",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          },
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "4324a1db-343a-4d39-83ac-b99f68023586",
+        "name": "Did Precheck Pass?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1920,
+          464
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Execute Sub-WF 1 Precheck').item.json.precheck_passed }}",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                },
+                "rightValue": ""
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "f41cdd1b-d672-4848-89d0-12e93a2bd00d",
+        "name": "Execute Sub-WF 2 Cleanroom Restore",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          2144,
+          320
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "GudithMjTqsF8u9v"
+          },
+          "mode": "each",
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "drill_id": "={{ $('Create Idempotent Drill Record').item.json.drill_id }}",
+              "target_key": "={{ $('Load Target and 30d RTO Baseline').item.json.target_key }}",
+              "bucket_name": "={{ $('Load Target and 30d RTO Baseline').item.json.bucket_name }}",
+              "object_key": "={{ $('Load Target and 30d RTO Baseline').item.json.object_key }}",
+              "expected_tables_json": "={{ $('Load Target and 30d RTO Baseline').item.json.expected_tables_json }}",
+              "smoke_query": "={{ $('Load Target and 30d RTO Baseline').item.json.smoke_query }}",
+              "simulated_delay_seconds": "={{ Number($('Validate Drill Request').item.json.request.simulated_delay_seconds || 0) }}"
+            },
+            "schema": [
+              {
+                "id": "drill_id",
+                "displayName": "drill_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "target_key",
+                "displayName": "target_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "bucket_name",
+                "displayName": "bucket_name",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "object_key",
+                "displayName": "object_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "expected_tables_json",
+                "displayName": "expected_tables_json",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "smoke_query",
+                "displayName": "smoke_query",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "simulated_delay_seconds",
+                "displayName": "simulated_delay_seconds",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "number"
+              }
+            ]
+          },
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "525faf9b-beed-4e4f-b5ba-c178518c20de",
+        "name": "Evaluate RTO Drift and Update Baseline",
+        "type": "n8n-nodes-base.postgres",
+        "typeVersion": 2.8,
+        "position": [
+          2368,
+          256
+        ],
+        "parameters": {
+          "operation": "executeQuery",
+          "query": "WITH calc AS (SELECT $1::text AS drill_id, $2::int AS target_id, $3::boolean AS restore_ok, $4::boolean AS sql_ok, $5::numeric(10,3) AS elapsed_s, $6::numeric(10,3) AS baseline_s, $7::numeric(10,3) AS sim_delay, CASE WHEN $6 > 0 THEN ROUND(($5 / $6)::numeric, 3) ELSE 0::numeric(10,3) END AS ratio, ($3 AND $4 AND $6 > 0 AND $5 > ($6 * 1.5)) AS drift_flag), upd AS (UPDATE proj02_backup.restore_drills d SET rto_drift_ratio = c.ratio, rto_drift_detected = c.drift_flag, status = CASE WHEN NOT c.restore_ok OR NOT c.sql_ok THEN 'restore_failed' WHEN c.drift_flag THEN 'rto_drift' ELSE 'restored' END, updated_at = NOW() FROM calc c WHERE d.drill_id = c.drill_id RETURNING d.drill_id, d.status, d.restore_success, d.sql_assertions_passed, d.restore_elapsed_seconds::float8 AS restore_elapsed_seconds, d.rto_baseline_seconds::float8 AS rto_baseline_seconds, d.rto_drift_ratio::float8 AS rto_drift_ratio, d.rto_drift_detected), ins_base AS (INSERT INTO proj02_backup.rto_baselines (target_id, drill_id, measured_seconds) SELECT c.target_id, c.drill_id, c.elapsed_s FROM calc c WHERE c.restore_ok AND c.sql_ok AND c.sim_delay = 0 AND c.elapsed_s > 0 ON CONFLICT (drill_id) DO NOTHING RETURNING drill_id) SELECT u.*, (SELECT COUNT(*) > 0 FROM ins_base) AS baseline_recorded FROM upd u;",
+          "options": {
+            "queryReplacement": "={{ [$('Create Idempotent Drill Record').item.json.drill_id, Number($('Load Target and 30d RTO Baseline').item.json.target_id), Boolean($('Execute Sub-WF 2 Cleanroom Restore').item.json.restore_success), Boolean($('Execute Sub-WF 2 Cleanroom Restore').item.json.sql_assertions_passed), Number($('Execute Sub-WF 2 Cleanroom Restore').item.json.restore_elapsed_seconds || 0), Number($('Load Target and 30d RTO Baseline').item.json.rto_baseline_seconds || 0), Number($('Validate Drill Request').item.json.request.simulated_delay_seconds || 0)] }}"
+          }
+        },
+        "credentials": {
+          "postgres": {
+            "id": "cred_shared_postgres_01",
+            "name": "Shared Local Postgres"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 1000,
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "b64ddd22-abf8-4aaf-8dd1-6df8259d9aba",
+        "name": "Execute Sub-WF 3 Signed Evidence",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          2592,
+          176
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "nJN1Pv51aiaPjy79"
+          },
+          "mode": "each",
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "drill_id": "={{ $('Evaluate RTO Drift and Update Baseline').item.json.drill_id }}",
+              "target_key": "={{ $('Load Target and 30d RTO Baseline').item.json.target_key }}",
+              "status": "={{ $('Evaluate RTO Drift and Update Baseline').item.json.status }}",
+              "rto_drift_detected": "={{ Boolean($('Evaluate RTO Drift and Update Baseline').item.json.rto_drift_detected) }}",
+              "failure_stage": "={{ $('Evaluate RTO Drift and Update Baseline').item.json.status === 'restore_failed' ? 'cleanroom_restore' : '' }}",
+              "failure_summary": "={{ $('Execute Sub-WF 2 Cleanroom Restore').item.json.error_message || '' }}"
+            },
+            "schema": [
+              {
+                "id": "drill_id",
+                "displayName": "drill_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "target_key",
+                "displayName": "target_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "rto_drift_detected",
+                "displayName": "rto_drift_detected",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "boolean"
+              },
+              {
+                "id": "failure_stage",
+                "displayName": "failure_stage",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "failure_summary",
+                "displayName": "failure_summary",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          },
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "be235b39-0555-410e-bf82-b88c9eb33256",
+        "name": "Was Webhook (Completed)?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          2816,
+          128
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Validate Drill Request').item.json.request.trigger_source }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "webhook"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "f368192a-1341-4a90-8d68-d7f07075b311",
+        "name": "Respond 200 Drill Result",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          3040,
+          128
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: Boolean($('Evaluate RTO Drift and Update Baseline').item.json.restore_success && $('Evaluate RTO Drift and Update Baseline').item.json.sql_assertions_passed), drill_passed: Boolean($('Evaluate RTO Drift and Update Baseline').item.json.restore_success && $('Evaluate RTO Drift and Update Baseline').item.json.sql_assertions_passed), drill_id: $('Evaluate RTO Drift and Update Baseline').item.json.drill_id, execution_id: $execution.id, target_key: $('Load Target and 30d RTO Baseline').item.json.target_key, status: $('Execute Sub-WF 3 Signed Evidence').item.json.status, restore_skipped: false, rto_baseline_seconds: $('Evaluate RTO Drift and Update Baseline').item.json.rto_baseline_seconds, restore_elapsed_seconds: $('Evaluate RTO Drift and Update Baseline').item.json.restore_elapsed_seconds, rto_drift_ratio: $('Evaluate RTO Drift and Update Baseline').item.json.rto_drift_ratio, rto_drift_detected: $('Evaluate RTO Drift and Update Baseline').item.json.rto_drift_detected, precheck: $('Execute Sub-WF 1 Precheck').item.json, cleanroom: $('Execute Sub-WF 2 Cleanroom Restore').item.json, evidence: $('Execute Sub-WF 3 Signed Evidence').item.json }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "52fdb429-5a4e-412b-a1cc-ba4743e2b9de",
+        "name": "Execute Sub-WF 3 Precheck Fail Evidence",
+        "type": "n8n-nodes-base.executeWorkflow",
+        "typeVersion": 1.4,
+        "position": [
+          2144,
+          688
+        ],
+        "parameters": {
+          "source": "database",
+          "workflowId": {
+            "__rl": true,
+            "mode": "id",
+            "value": "nJN1Pv51aiaPjy79"
+          },
+          "mode": "each",
+          "workflowInputs": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "drill_id": "={{ $('Create Idempotent Drill Record').item.json.drill_id }}",
+              "target_key": "={{ $('Load Target and 30d RTO Baseline').item.json.target_key }}",
+              "status": "precheck_failed",
+              "rto_drift_detected": false,
+              "failure_stage": "precheck",
+              "failure_summary": "={{ $('Execute Sub-WF 1 Precheck').item.json.error_message || 'Pre-check failed' }}"
+            },
+            "schema": [
+              {
+                "id": "drill_id",
+                "displayName": "drill_id",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "target_key",
+                "displayName": "target_key",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "status",
+                "displayName": "status",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "rto_drift_detected",
+                "displayName": "rto_drift_detected",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "boolean"
+              },
+              {
+                "id": "failure_stage",
+                "displayName": "failure_stage",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              },
+              {
+                "id": "failure_summary",
+                "displayName": "failure_summary",
+                "required": false,
+                "defaultMatch": false,
+                "display": true,
+                "canBeUsedToMatch": true,
+                "type": "string"
+              }
+            ]
+          },
+          "options": {
+            "waitForSubWorkflow": true
+          }
+        },
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "7b54c965-efe3-4b47-9e8e-06959742d83e",
+        "name": "Was Webhook (Precheck Fail)?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          2368,
+          608
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Validate Drill Request').item.json.request.trigger_source }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "webhook"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "0442c78f-2cda-42b1-8103-eb6eea4202d6",
+        "name": "Respond 200 Precheck Failed",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          2592,
+          608
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: false, drill_passed: false, stage: 'precheck', restore_skipped: true, drill_id: $('Create Idempotent Drill Record').item.json.drill_id, execution_id: $execution.id, target_key: $('Load Target and 30d RTO Baseline').item.json.target_key, status: 'precheck_failed', precheck: $('Execute Sub-WF 1 Precheck').item.json, evidence: $('Execute Sub-WF 3 Precheck Fail Evidence').item.json }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "d4519418-a1d8-4ff6-b623-a42d281cb5df",
+        "name": "Was Webhook (Duplicate)?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          1696,
+          1040
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict"
+            },
+            "conditions": [
+              {
+                "leftValue": "={{ $('Validate Drill Request').item.json.request.trigger_source }}",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                },
+                "rightValue": "webhook"
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "52c0fe89-720a-49e1-a2c3-9d716f805833",
+        "name": "Respond 200 Duplicate Ignored",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1920,
+          1040
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: true, duplicate: true, drill_id: $('Create Idempotent Drill Record').item.json.drill_id, status: $('Create Idempotent Drill Record').item.json.status, execution_id: $execution.id }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "678907e7-284a-4e8b-b952-d7ebb7409c5d",
+        "name": "Respond 404 Target Not Found",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1248,
+          1264
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ error: 'not_found', message: 'Backup target not registered: ' + $('Validate Drill Request').item.json.request.target_key }) }}",
+          "options": {
+            "responseCode": 404
+          }
+        }
+      },
+      {
+        "id": "3f4b2b8e-2ac8-4569-a350-f79044346510",
+        "name": "Respond 400 Invalid Request",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          912,
+          192
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ error: 'validation_error', message: $('Validate Drill Request').item.json.request.validationError, details: $('Validate Drill Request').item.json.request.details, request_schema: $('Validate Drill Request').item.json.request.requiredSchema }) }}",
+          "options": {
+            "responseCode": 400
+          }
+        }
+      },
+      {
+        "id": "4f4c19a5-5594-455b-aef7-13cdd67fc9c7",
+        "name": "Nightly Drill Schedule",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.4,
+        "position": [
+          0,
+          192
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "days",
+                "daysInterval": 1,
+                "triggerAtHour": 2,
+                "triggerAtMinute": 0
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "f1565744-a808-4f98-a4ec-7f838117e983",
+        "name": "Respond 500 Drill Error",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          2816,
+          752
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ error: 'internal_error', message: 'Restore drill orchestration failed; cleanup safeguard invoked.', execution_id: $execution.id }) }}",
+          "options": {
+            "responseCode": 500
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Manual Drill Webhook": {
+        "main": [
+          [
+            {
+              "node": "Validate Drill Request",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Validate Drill Request": {
+        "main": [
+          [
+            {
+              "node": "Is Request Valid?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is Request Valid?": {
+        "main": [
+          [
+            {
+              "node": "Load Target and 30d RTO Baseline",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 400 Invalid Request",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Load Target and 30d RTO Baseline": {
+        "main": [
+          [
+            {
+              "node": "Target Found?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Target Found?": {
+        "main": [
+          [
+            {
+              "node": "Create Idempotent Drill Record",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 404 Target Not Found",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Create Idempotent Drill Record": {
+        "main": [
+          [
+            {
+              "node": "Is New Drill?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is New Drill?": {
+        "main": [
+          [
+            {
+              "node": "Execute Sub-WF 1 Precheck",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Was Webhook (Duplicate)?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Execute Sub-WF 1 Precheck": {
+        "main": [
+          [
+            {
+              "node": "Did Precheck Pass?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Did Precheck Pass?": {
+        "main": [
+          [
+            {
+              "node": "Execute Sub-WF 2 Cleanroom Restore",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Execute Sub-WF 3 Precheck Fail Evidence",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Execute Sub-WF 2 Cleanroom Restore": {
+        "main": [
+          [
+            {
+              "node": "Evaluate RTO Drift and Update Baseline",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Evaluate RTO Drift and Update Baseline": {
+        "main": [
+          [
+            {
+              "node": "Execute Sub-WF 3 Signed Evidence",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Execute Sub-WF 3 Signed Evidence": {
+        "main": [
+          [
+            {
+              "node": "Was Webhook (Completed)?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Was Webhook (Completed)?": {
+        "main": [
+          [
+            {
+              "node": "Respond 200 Drill Result",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Execute Sub-WF 3 Precheck Fail Evidence": {
+        "main": [
+          [
+            {
+              "node": "Was Webhook (Precheck Fail)?",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 500 Drill Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Was Webhook (Precheck Fail)?": {
+        "main": [
+          [
+            {
+              "node": "Respond 200 Precheck Failed",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Was Webhook (Duplicate)?": {
+        "main": [
+          [
+            {
+              "node": "Respond 200 Duplicate Ignored",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Nightly Drill Schedule": {
+        "main": [
+          [
+            {
+              "node": "Validate Drill Request",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "availableInMCP": true,
+      "errorWorkflow": "nJN1Pv51aiaPjy79"
+    },
+    "staticData": {
+      "node:Nightly Drill Schedule": {
+        "recurrenceRules": [
+          null
+        ],
+        "recurrenceRuleSignatures": [
+          null
+        ]
+      }
+    },
+    "meta": {
+      "aiBuilderAssisted": true,
+      "builderVariant": "mcp"
+    },
+    "nodeGroups": [
+      {
+        "id": "7601bde2-96d9-4efd-8346-1b5bf8f37780",
+        "name": "Intake and Request Validation",
+        "nodeIds": [
+          "1aec5652-cf3b-40e3-baf6-fdbb4bca6df4",
+          "e280291b-a025-4ae0-8f24-75bf800d5746"
+        ],
+        "description": "Normalizes schedule or webhook payloads and routes malformed API calls to structured HTTP 400 errors."
+      },
+      {
+        "id": "24f4cca7-8ca6-4812-9f88-03e11c84dad0",
+        "name": "Drill Execution and Evidence",
+        "nodeIds": [
+          "f193d9a1-9c41-4ea3-a09e-2f07bb3bff95",
+          "b4aea4f4-5b6a-4d86-a63a-093cf440aa5a",
+          "678907e7-284a-4e8b-b952-d7ebb7409c5d",
+          "a7b32e24-3cd8-4034-9ea9-9586e6273cfb",
+          "1e068caf-b7e1-4189-9b4f-2a5db1ec60dc",
+          "d4519418-a1d8-4ff6-b623-a42d281cb5df",
+          "52c0fe89-720a-49e1-a2c3-9d716f805833",
+          "393c671a-88e4-41aa-8bfe-becaae6c0f17",
+          "4324a1db-343a-4d39-83ac-b99f68023586",
+          "52fdb429-5a4e-412b-a1cc-ba4743e2b9de",
+          "7b54c965-efe3-4b47-9e8e-06959742d83e",
+          "0442c78f-2cda-42b1-8103-eb6eea4202d6",
+          "f41cdd1b-d672-4848-89d0-12e93a2bd00d",
+          "525faf9b-beed-4e4f-b5ba-c178518c20de",
+          "b64ddd22-abf8-4aaf-8dd1-6df8259d9aba",
+          "be235b39-0555-410e-bf82-b88c9eb33256",
+          "f368192a-1341-4a90-8d68-d7f07075b311",
+          "f1565744-a808-4f98-a4ec-7f838117e983"
+        ],
+        "description": "Chains Sub-WF 1 pre-check, Sub-WF 2 clean-room restore, 30-day RTO drift check, and Sub-WF 3 OpenSSL PDF evidence."
+      }
+    ],
+    "pinData": null,
+    "versionId": "acd66eeb-4509-42bb-abf6-15805202eb37",
+    "activeVersionId": "acd66eeb-4509-42bb-abf6-15805202eb37",
+    "versionCounter": 2,
+    "triggerCount": 2,
+    "sourceWorkflowId": null,
+    "tags": [
+      {
+        "updatedAt": "2026-11-26T06:43:58.438Z",
+        "createdAt": "2026-11-26T06:43:58.438Z",
+        "id": "OfHueVDGJ34OGiLe",
+        "name": "proj02"
+      },
+      {
+        "updatedAt": "2026-11-26T06:43:58.452Z",
+        "createdAt": "2026-11-26T06:43:58.452Z",
+        "id": "JruIc88bMs6VfHGI",
+        "name": "backup-audit"
+      },
+      {
+        "updatedAt": "2026-11-26T06:45:38.169Z",
+        "createdAt": "2026-11-26T06:45:38.169Z",
+        "id": "abAJemiiMhRhEBAb",
+        "name": "orchestrator"
+      }
+    ],
+    "shared": [
+      {
+        "updatedAt": "2026-11-26T06:45:40.107Z",
+        "createdAt": "2026-11-26T06:45:40.107Z",
+        "role": "workflow:owner",
+        "workflowId": "Nd4WsNFg1bHRM9wB",
+        "projectId": "xijPJHRZH6z7wTq3",
+        "project": {
+          "updatedAt": "2026-11-26T02:47:41.107Z",
+          "createdAt": "2026-11-26T02:19:55.645Z",
+          "id": "xijPJHRZH6z7wTq3",
+          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": "v1.0.0 Production",
+      "description": "Publish Proj 02 Parent Orchestrate Cleanroom Backup Restore Drill"
+    }
+  }
+]
