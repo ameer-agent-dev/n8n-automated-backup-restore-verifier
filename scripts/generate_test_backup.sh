@@ -26,6 +26,7 @@ from pathlib import Path
 import boto3
 import psycopg2
 from botocore.config import Config as BotoConfig
+from botocore.exceptions import ClientError
 
 bucket = os.environ.get("FIXTURE_BUCKET", "backups-immutable")
 pg_host = os.environ["CLEANROOM_PG_HOST"]
@@ -52,8 +53,17 @@ s3 = boto3.client(
     config=BotoConfig(s3={"addressing_style": "path"}),
 )
 
-# Verify bucket exists and has Object Lock enabled
-lock_cfg = s3.get_object_lock_configuration(Bucket=bucket)
+# Verify bucket exists (auto-create with Object Lock if missing)
+try:
+    lock_cfg = s3.get_object_lock_configuration(Bucket=bucket)
+except ClientError as exc:
+    err_code = exc.response.get("Error", {}).get("Code", "")
+    if err_code in ("NoSuchBucket", "404", "NotFound"):
+        print(f"[p02-fixtures] Bucket '{bucket}' missing; creating with ObjectLockEnabledForBucket=True...")
+        s3.create_bucket(Bucket=bucket, ObjectLockEnabledForBucket=True)
+        lock_cfg = s3.get_object_lock_configuration(Bucket=bucket)
+    else:
+        raise
 print(f"[p02-fixtures] MinIO bucket '{bucket}' ObjectLockConfiguration: {lock_cfg.get('ObjectLockConfiguration')}")
 
 # 1. Create throwaway source DB, populate realistic schema & rows, dump with pg_dump -Fc, then drop

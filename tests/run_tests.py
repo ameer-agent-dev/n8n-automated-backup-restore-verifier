@@ -9,6 +9,11 @@ real Mailpit SMTP delivery, and real clean-room isolation (proj02-cleanroom-runn
 Writes verified execution proof to tests/TEST_REPORT.md.
 """
 
+import sys as _sys
+from pathlib import Path as _HelperPath
+if str(_HelperPath(__file__).resolve().parent) not in _sys.path:
+    _sys.path.insert(0, str(_HelperPath(__file__).resolve().parent))
+import _env_helpers as _envh
 import base64
 import datetime as dt
 import json
@@ -33,25 +38,12 @@ MOCK_SINK_BASE = os.environ.get("MOCK_SINK_LOCAL_URL", "http://localhost:8091").
 
 
 def run_docker(args: list[str], stdin_bytes: bytes | None = None) -> subprocess.CompletedProcess:
-    """Runs docker commands natively on Linux/macOS or via WSL2 Ubuntu on Windows."""
-    if shutil.which("docker") and sys.platform != "win32":
-        cmd = ["docker"] + args
-    else:
-        cmd = ["wsl", "-d", "Ubuntu", "-u", "root", "--", "docker"] + args
-    return subprocess.run(cmd, input=stdin_bytes, capture_output=True, check=False)
+    """Run Docker CLI natively on Linux/macOS/Windows."""
+    return _envh.run_docker(args, stdin_bytes=stdin_bytes)
 
 
 def psql_query_json(sql: str, db: str = "n8n_portfolio") -> list[dict[str, Any]]:
-    wrapped = f"SELECT COALESCE(json_agg(t), '[]'::json) FROM ({sql.rstrip(';')}) t;"
-    proc = run_docker(
-        ["exec", "-i", "shared-postgres", "psql", "-U", "n8n_admin", "-d", db, "-t", "-A", "-c", wrapped]
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(f"psql query failed ({proc.returncode}): {proc.stderr.decode('utf-8', 'replace')}")
-    raw = proc.stdout.decode("utf-8", "replace").strip()
-    if not raw:
-        return []
-    return json.loads(raw)
+    return _envh.psql_json(sql, default_container="p02-postgres", db=db)
 
 
 def http_json(

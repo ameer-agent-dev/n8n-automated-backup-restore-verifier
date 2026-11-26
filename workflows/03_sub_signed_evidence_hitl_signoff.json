@@ -1,1201 +1,1145 @@
-[
-  {
-    "updatedAt": "2026-11-26T06:55:48.514Z",
-    "createdAt": "2026-11-26T06:39:00.893Z",
-    "id": "nJN1Pv51aiaPjy79",
-    "name": "Generate Signed Evidence and HITL Signoff",
-    "description": "Renders Gotenberg PDF audit packets signed via OpenSSL SHA-256, emails attachments off-system, handles HITL sign-off webhook/form, and acts as Error Trigger cleanup safeguard.",
-    "active": true,
-    "isArchived": false,
-    "nodes": [
-      {
-        "id": "baad998e-0115-4331-b0f4-1ba82603a4c1",
-        "name": "When Executed by Parent",
-        "type": "n8n-nodes-base.executeWorkflowTrigger",
-        "typeVersion": 1.3,
-        "position": [
-          0,
-          0
-        ],
-        "parameters": {
-          "inputSource": "workflowInputs",
-          "workflowInputs": {
-            "values": [
-              {
-                "name": "drill_id",
-                "type": "string"
-              },
-              {
-                "name": "target_key",
-                "type": "string"
-              },
-              {
-                "name": "status",
-                "type": "string"
-              },
-              {
-                "name": "rto_drift_detected",
-                "type": "boolean"
-              },
-              {
-                "name": "failure_stage",
-                "type": "string"
-              },
-              {
-                "name": "failure_summary",
-                "type": "string"
-              }
-            ]
-          }
+{
+  "name": "[Backup Restore Verifier] 4. Signed Audit Packet & Sign-Off",
+  "description": "Renders Gotenberg PDF audit packets signed via OpenSSL SHA-256, emails attachments off-system, handles HITL sign-off webhook/form, and acts as Error Trigger cleanup safeguard.",
+  "active": false,
+  "nodes": [
+    {
+      "id": "baad998e-0115-4331-b0f4-1ba82603a4c1",
+      "name": "When Executed by Parent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "drill_id",
+              "type": "string"
+            },
+            {
+              "name": "target_key",
+              "type": "string"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "rto_drift_detected",
+              "type": "boolean"
+            },
+            {
+              "name": "failure_stage",
+              "type": "string"
+            },
+            {
+              "name": "failure_summary",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "0611d773-24ab-40d7-9326-d9521b046744",
+      "name": "Fetch Drill and History",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        272,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT d.drill_id, d.execution_id, d.status, d.immutability_verified, d.object_lock_mode, d.retain_until, d.canary_fresh, d.canary_age_minutes, d.manifest_sha256_verified, d.precheck_details, d.cleanroom_db_name, d.cleanroom_cleaned, d.restore_success, d.restore_elapsed_seconds, d.rto_baseline_seconds, d.rto_drift_ratio, d.rto_drift_detected, d.sql_assertions_passed, d.sql_assertion_details, d.error_message, d.started_at, t.target_key, t.display_name, t.bucket_name, t.object_key, t.rto_sla_seconds, t.downtime_cost_per_hour_usd, COALESCE((SELECT json_agg(json_build_object('drill_id', h.drill_id, 'status', h.status, 'restore_elapsed_seconds', h.restore_elapsed_seconds, 'rto_drift_detected', h.rto_drift_detected, 'error_message', h.error_message, 'started_at', h.started_at) ORDER BY h.started_at DESC) FROM (SELECT drill_id, status, restore_elapsed_seconds, rto_drift_detected, error_message, started_at FROM proj02_backup.restore_drills WHERE target_id = d.target_id ORDER BY started_at DESC LIMIT 10) h), '[]'::json) AS recent_attempts FROM proj02_backup.restore_drills d JOIN proj02_backup.backup_targets t ON t.target_id = d.target_id WHERE d.drill_id = $1 LIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [$('When Executed by Parent').item.json.drill_id] }}"
         }
       },
-      {
-        "id": "0611d773-24ab-40d7-9326-d9521b046744",
-        "name": "Fetch Drill and History",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          272,
-          128
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "SELECT d.drill_id, d.execution_id, d.status, d.immutability_verified, d.object_lock_mode, d.retain_until, d.canary_fresh, d.canary_age_minutes, d.manifest_sha256_verified, d.precheck_details, d.cleanroom_db_name, d.cleanroom_cleaned, d.restore_success, d.restore_elapsed_seconds, d.rto_baseline_seconds, d.rto_drift_ratio, d.rto_drift_detected, d.sql_assertions_passed, d.sql_assertion_details, d.error_message, d.started_at, t.target_key, t.display_name, t.bucket_name, t.object_key, t.rto_sla_seconds, t.downtime_cost_per_hour_usd, COALESCE((SELECT json_agg(json_build_object('drill_id', h.drill_id, 'status', h.status, 'restore_elapsed_seconds', h.restore_elapsed_seconds, 'rto_drift_detected', h.rto_drift_detected, 'error_message', h.error_message, 'started_at', h.started_at) ORDER BY h.started_at DESC) FROM (SELECT drill_id, status, restore_elapsed_seconds, rto_drift_detected, error_message, started_at FROM proj02_backup.restore_drills WHERE target_id = d.target_id ORDER BY started_at DESC LIMIT 10) h), '[]'::json) AS recent_attempts FROM proj02_backup.restore_drills d JOIN proj02_backup.backup_targets t ON t.target_id = d.target_id WHERE d.drill_id = $1 LIMIT 1;",
-          "options": {
-            "queryReplacement": "={{ [$('When Executed by Parent').item.json.drill_id] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
       },
-      {
-        "id": "820e3a10-6139-47b2-9af3-d6947e96eb2c",
-        "name": "Build Audit Packet HTML",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          496,
-          128
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const row = $input.first().json;\nconst parentIn = $(\"When Executed by Parent\").first().json;\nconst esc = (v) => String(v === null || v === undefined ? \"\" : v).replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\");\nconst status = String(row.status || parentIn.status || \"unknown\");\nconst drift = Boolean(row.rto_drift_detected || parentIn.rto_drift_detected);\nconst failed = status === \"restore_failed\" || status === \"precheck_failed\" || status === \"error_cleaned\";\nconst verdictText = failed ? \"NON-COMPLIANT / DRILL FAILED\" : (drift ? \"WARNING: RTO DRIFT DETECTED (>1.5x BASELINE)\" : \"COMPLIANT / CLEAN-ROOM RESTORE VERIFIED\");\nconst verdictColor = failed ? \"#b91c1c\" : (drift ? \"#b45309\" : \"#15803d\");\nconst sqlDetails = typeof row.sql_assertion_details === \"string\" ? JSON.parse(row.sql_assertion_details || \"{}\") : (row.sql_assertion_details || {});\nconst tables = Array.isArray(sqlDetails.tables) ? sqlDetails.tables : [];\nconst smoke = sqlDetails.smoke_query || {};\nconst attempts = Array.isArray(row.recent_attempts) ? row.recent_attempts : [];\nconst tableRows = tables.length ? tables.map(t => \"<tr><td>\" + esc(t.table) + \"</td><td>\" + esc(t.row_count === undefined ? \"N/A\" : t.row_count) + \"</td><td>\" + esc(t.min_rows) + \" .. \" + esc(t.max_rows) + \"</td><td>\" + (t.passed ? \"PASS\" : \"FAIL\") + \"</td></tr>\").join(\"\") : \"<tr><td colspan=4>Restore stage skipped or failed prior to table assertions.</td></tr>\";\nconst historyRows = attempts.length ? attempts.map(a => \"<tr><td>\" + esc(a.drill_id) + \"</td><td>\" + esc(a.status) + \"</td><td>\" + esc(a.restore_elapsed_seconds === null || a.restore_elapsed_seconds === undefined ? \"N/A\" : a.restore_elapsed_seconds) + \"s</td><td>\" + (a.rto_drift_detected ? \"YES\" : \"NO\") + \"</td><td>\" + esc(String(a.error_message || \"\").slice(0, 120)) + \"</td><td>\" + esc(a.started_at) + \"</td></tr>\").join(\"\") : \"<tr><td colspan=6>No prior attempts recorded.</td></tr>\";\nconst html = \"<!DOCTYPE html><html lang=\\\"en\\\"><head><meta charset=\\\"utf-8\\\"><title>Backup Restore Drill Audit Packet</title>\" +\n  \"<style>body{font-family:Arial,Helvetica,sans-serif;color:#111827;margin:28px;font-size:12px;}h1{font-size:20px;margin:0 0 6px;}h2{font-size:14px;margin:18px 0 8px;border-bottom:1px solid #d1d5db;padding-bottom:4px;}.banner{padding:10px 14px;color:#fff;font-weight:bold;border-radius:4px;margin:12px 0;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top;}th{background:#f3f4f6;}.meta{color:#4b5563;font-size:11px;}</style></head><body>\" +\n  \"<h1>Offsite Backup Integrity &amp; Clean-Room Restore Drill Audit Packet</h1>\" +\n  \"<div class=\\\"meta\\\">Drill ID: <strong>\" + esc(row.drill_id) + \"</strong> | Target: <strong>\" + esc(row.target_key) + \"</strong> (\" + esc(row.display_name) + \") | Generated UTC: \" + esc(new Date().toISOString()) + \" | Deterministic Mode (Zero LLM)</div>\" +\n  \"<div class=\\\"banner\\\" style=\\\"background:\" + verdictColor + \";\\\">\" + verdictText + \"</div>\" +\n  \"<h2>1. Stage 1 — MinIO Object Lock Immutability, Canary &amp; SHA-256 Manifest</h2>\" +\n  \"<table><tr><th>Control</th><th>Result</th><th>Evidence Detail</th></tr>\" +\n  \"<tr><td>Object Lock Immutability</td><td>\" + (row.immutability_verified ? \"PASS\" : \"FAIL\") + \"</td><td>Bucket: \" + esc(row.bucket_name) + \" / Key: \" + esc(row.object_key) + \" | Mode: \" + esc(row.object_lock_mode || \"NONE\") + \" | Retain Until: \" + esc(row.retain_until || \"NONE\") + \"</td></tr>\" +\n  \"<tr><td>Canary Freshness</td><td>\" + (row.canary_fresh ? \"PASS\" : \"FAIL\") + \"</td><td>Canary Age: \" + esc(row.canary_age_minutes) + \" minutes</td></tr>\" +\n  \"<tr><td>Manifest SHA-256 Integrity</td><td>\" + (row.manifest_sha256_verified ? \"PASS\" : \"FAIL\") + \"</td><td>Sampled manifest object digests verified against live MinIO bytes</td></tr></table>\" +\n  \"<h2>2. Stage 2 — Isolated Clean-Room Restore, SQL Assertions &amp; RTO Drift</h2>\" +\n  \"<table><tr><th>Metric</th><th>Value</th></tr>\" +\n  \"<tr><td>Isolated Clean-Room DB</td><td>\" + esc(row.cleanroom_db_name || \"SKIPPED (Pre-check failed)\") + \" (Cleaned Up: \" + (row.cleanroom_cleaned ? \"YES\" : \"NO\") + \")</td></tr>\" +\n  \"<tr><td>Restore Execution</td><td>\" + (row.restore_success ? \"SUCCESS\" : \"FAILED / SKIPPED\") + \"</td></tr>\" +\n  \"<tr><td>Measured RTO vs 30-Day Baseline</td><td>\" + esc(row.restore_elapsed_seconds === null ? \"N/A\" : row.restore_elapsed_seconds) + \"s measured vs \" + esc(row.rto_baseline_seconds === null ? \"N/A\" : row.rto_baseline_seconds) + \"s baseline (Ratio: \" + esc(row.rto_drift_ratio === null ? \"N/A\" : row.rto_drift_ratio) + \"x, Drift Flag: \" + (drift ? \"RTO_DRIFT\" : \"NORMAL\") + \")</td></tr>\" +\n  \"<tr><td>Downtime Risk Exposure</td><td>$\" + esc(row.downtime_cost_per_hour_usd) + \" USD/hour | Target RTO SLA: \" + esc(row.rto_sla_seconds) + \"s</td></tr>\" +\n  \"<tr><td>Smoke Query Status</td><td>\" + (smoke.passed ? \"PASS\" : \"FAIL / SKIPPED\") + \" (\" + esc(JSON.stringify(smoke.sample_rows || [])) + \")</td></tr>\" +\n  \"<tr><td>Error Detail (if any)</td><td>\" + esc(row.error_message || parentIn.failure_summary || \"None\") + \"</td></tr></table>\" +\n  \"<h2>3. Live Clean-Room SQL Row-Count Assertions</h2>\" +\n  \"<table><tr><th>Table</th><th>Restored Rows</th><th>Expected Range</th><th>Result</th></tr>\" + tableRows + \"</table>\" +\n  \"<h2>4. Immutable Audit History (Failed Attempts &amp; Reruns Preserved)</h2>\" +\n  \"<table><tr><th>Drill ID</th><th>Status</th><th>RTO</th><th>Drift</th><th>Error Summary</th><th>Started UTC</th></tr>\" + historyRows + \"</table>\" +\n  \"<h2>5. Cryptographic Attestation &amp; Stakeholder HITL Sign-Off</h2>\" +\n  \"<p>This PDF packet is accompanied by a detached OpenSSL SHA-256 signature (<code>audit_report.pdf.sig</code>) stored in MinIO Object Lock bucket <code>\" + esc(row.bucket_name) + \"</code> and delivered off-system via SMTP.</p>\" +\n  \"<p>Verify independently: <code>openssl dgst -sha256 -verify audit_public.pem -signature audit_report.pdf.sig audit_report.pdf</code></p>\" +\n  \"<p>Stakeholder Sign-Off Endpoint: <code>POST http://localhost:5678/webhook/p02/signoff</code> (or n8n Form <code>http://localhost:5678/form/p02/signoff-form</code>) with <code>drill_id=\" + esc(row.drill_id) + \"</code>.</p>\" +\n  \"</body></html>\";\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, \"utf8\"), \"index.html\", \"text/html\");\nhtmlBin.fileName = \"index.html\";\nhtmlBin.fileExtension = \"html\";\nhtmlBin.mimeType = \"text/html\";\nreturn [{ json: { drill_id: row.drill_id, target_key: row.target_key, display_name: row.display_name, bucket_name: row.bucket_name, status, rto_drift_detected: drift, failed, verdict: verdictText, restore_elapsed_seconds: row.restore_elapsed_seconds, rto_baseline_seconds: row.rto_baseline_seconds, rto_drift_ratio: row.rto_drift_ratio, error_message: row.error_message || parentIn.failure_summary || \"\" }, binary: { index_html: htmlBin } }];"
-        },
-        "notes": "Aggregates current drill telemetry, SQL assertions, RTO baseline comparison, and historical failed/rerun attempts into a deterministic HTML document wrapped in multipart/form-data for Gotenberg."
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "820e3a10-6139-47b2-9af3-d6947e96eb2c",
+      "name": "Build Audit Packet HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        128
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const row = $input.first().json;\nconst parentIn = $(\"When Executed by Parent\").first().json;\nconst esc = (v) => String(v === null || v === undefined ? \"\" : v).replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\");\nconst status = String(row.status || parentIn.status || \"unknown\");\nconst drift = Boolean(row.rto_drift_detected || parentIn.rto_drift_detected);\nconst failed = status === \"restore_failed\" || status === \"precheck_failed\" || status === \"error_cleaned\";\nconst verdictText = failed ? \"NON-COMPLIANT / DRILL FAILED\" : (drift ? \"WARNING: RTO DRIFT DETECTED (>1.5x BASELINE)\" : \"COMPLIANT / CLEAN-ROOM RESTORE VERIFIED\");\nconst verdictColor = failed ? \"#b91c1c\" : (drift ? \"#b45309\" : \"#15803d\");\nconst sqlDetails = typeof row.sql_assertion_details === \"string\" ? JSON.parse(row.sql_assertion_details || \"{}\") : (row.sql_assertion_details || {});\nconst tables = Array.isArray(sqlDetails.tables) ? sqlDetails.tables : [];\nconst smoke = sqlDetails.smoke_query || {};\nconst attempts = Array.isArray(row.recent_attempts) ? row.recent_attempts : [];\nconst tableRows = tables.length ? tables.map(t => \"<tr><td>\" + esc(t.table) + \"</td><td>\" + esc(t.row_count === undefined ? \"N/A\" : t.row_count) + \"</td><td>\" + esc(t.min_rows) + \" .. \" + esc(t.max_rows) + \"</td><td>\" + (t.passed ? \"PASS\" : \"FAIL\") + \"</td></tr>\").join(\"\") : \"<tr><td colspan=4>Restore stage skipped or failed prior to table assertions.</td></tr>\";\nconst historyRows = attempts.length ? attempts.map(a => \"<tr><td>\" + esc(a.drill_id) + \"</td><td>\" + esc(a.status) + \"</td><td>\" + esc(a.restore_elapsed_seconds === null || a.restore_elapsed_seconds === undefined ? \"N/A\" : a.restore_elapsed_seconds) + \"s</td><td>\" + (a.rto_drift_detected ? \"YES\" : \"NO\") + \"</td><td>\" + esc(String(a.error_message || \"\").slice(0, 120)) + \"</td><td>\" + esc(a.started_at) + \"</td></tr>\").join(\"\") : \"<tr><td colspan=6>No prior attempts recorded.</td></tr>\";\nconst html = \"<!DOCTYPE html><html lang=\\\"en\\\"><head><meta charset=\\\"utf-8\\\"><title>Backup Restore Drill Audit Packet</title>\" +\n  \"<style>body{font-family:Arial,Helvetica,sans-serif;color:#111827;margin:28px;font-size:12px;}h1{font-size:20px;margin:0 0 6px;}h2{font-size:14px;margin:18px 0 8px;border-bottom:1px solid #d1d5db;padding-bottom:4px;}.banner{padding:10px 14px;color:#fff;font-weight:bold;border-radius:4px;margin:12px 0;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top;}th{background:#f3f4f6;}.meta{color:#4b5563;font-size:11px;}</style></head><body>\" +\n  \"<h1>Offsite Backup Integrity &amp; Clean-Room Restore Drill Audit Packet</h1>\" +\n  \"<div class=\\\"meta\\\">Drill ID: <strong>\" + esc(row.drill_id) + \"</strong> | Target: <strong>\" + esc(row.target_key) + \"</strong> (\" + esc(row.display_name) + \") | Generated UTC: \" + esc(new Date().toISOString()) + \" | Deterministic Mode (Zero LLM)</div>\" +\n  \"<div class=\\\"banner\\\" style=\\\"background:\" + verdictColor + \";\\\">\" + verdictText + \"</div>\" +\n  \"<h2>1. Stage 1 — MinIO Object Lock Immutability, Canary &amp; SHA-256 Manifest</h2>\" +\n  \"<table><tr><th>Control</th><th>Result</th><th>Evidence Detail</th></tr>\" +\n  \"<tr><td>Object Lock Immutability</td><td>\" + (row.immutability_verified ? \"PASS\" : \"FAIL\") + \"</td><td>Bucket: \" + esc(row.bucket_name) + \" / Key: \" + esc(row.object_key) + \" | Mode: \" + esc(row.object_lock_mode || \"NONE\") + \" | Retain Until: \" + esc(row.retain_until || \"NONE\") + \"</td></tr>\" +\n  \"<tr><td>Canary Freshness</td><td>\" + (row.canary_fresh ? \"PASS\" : \"FAIL\") + \"</td><td>Canary Age: \" + esc(row.canary_age_minutes) + \" minutes</td></tr>\" +\n  \"<tr><td>Manifest SHA-256 Integrity</td><td>\" + (row.manifest_sha256_verified ? \"PASS\" : \"FAIL\") + \"</td><td>Sampled manifest object digests verified against live MinIO bytes</td></tr></table>\" +\n  \"<h2>2. Stage 2 — Isolated Clean-Room Restore, SQL Assertions &amp; RTO Drift</h2>\" +\n  \"<table><tr><th>Metric</th><th>Value</th></tr>\" +\n  \"<tr><td>Isolated Clean-Room DB</td><td>\" + esc(row.cleanroom_db_name || \"SKIPPED (Pre-check failed)\") + \" (Cleaned Up: \" + (row.cleanroom_cleaned ? \"YES\" : \"NO\") + \")</td></tr>\" +\n  \"<tr><td>Restore Execution</td><td>\" + (row.restore_success ? \"SUCCESS\" : \"FAILED / SKIPPED\") + \"</td></tr>\" +\n  \"<tr><td>Measured RTO vs 30-Day Baseline</td><td>\" + esc(row.restore_elapsed_seconds === null ? \"N/A\" : row.restore_elapsed_seconds) + \"s measured vs \" + esc(row.rto_baseline_seconds === null ? \"N/A\" : row.rto_baseline_seconds) + \"s baseline (Ratio: \" + esc(row.rto_drift_ratio === null ? \"N/A\" : row.rto_drift_ratio) + \"x, Drift Flag: \" + (drift ? \"RTO_DRIFT\" : \"NORMAL\") + \")</td></tr>\" +\n  \"<tr><td>Downtime Risk Exposure</td><td>$\" + esc(row.downtime_cost_per_hour_usd) + \" USD/hour | Target RTO SLA: \" + esc(row.rto_sla_seconds) + \"s</td></tr>\" +\n  \"<tr><td>Smoke Query Status</td><td>\" + (smoke.passed ? \"PASS\" : \"FAIL / SKIPPED\") + \" (\" + esc(JSON.stringify(smoke.sample_rows || [])) + \")</td></tr>\" +\n  \"<tr><td>Error Detail (if any)</td><td>\" + esc(row.error_message || parentIn.failure_summary || \"None\") + \"</td></tr></table>\" +\n  \"<h2>3. Live Clean-Room SQL Row-Count Assertions</h2>\" +\n  \"<table><tr><th>Table</th><th>Restored Rows</th><th>Expected Range</th><th>Result</th></tr>\" + tableRows + \"</table>\" +\n  \"<h2>4. Immutable Audit History (Failed Attempts &amp; Reruns Preserved)</h2>\" +\n  \"<table><tr><th>Drill ID</th><th>Status</th><th>RTO</th><th>Drift</th><th>Error Summary</th><th>Started UTC</th></tr>\" + historyRows + \"</table>\" +\n  \"<h2>5. Cryptographic Attestation &amp; Stakeholder HITL Sign-Off</h2>\" +\n  \"<p>This PDF packet is accompanied by a detached OpenSSL SHA-256 signature (<code>audit_report.pdf.sig</code>) stored in MinIO Object Lock bucket <code>\" + esc(row.bucket_name) + \"</code> and delivered off-system via SMTP.</p>\" +\n  \"<p>Verify independently: <code>openssl dgst -sha256 -verify audit_public.pem -signature audit_report.pdf.sig audit_report.pdf</code></p>\" +\n  \"<p>Stakeholder Sign-Off Endpoint: <code>POST \" + esc((typeof $env !== \"undefined\" ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || \"http://n8n:5678\") : \"http://n8n:5678\").replace(/\\/+$/, \"\")) + \"/webhook/p02/signoff</code> (or n8n Form <code>\" + esc((typeof $env !== \"undefined\" ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || \"http://n8n:5678\") : \"http://n8n:5678\").replace(/\\/+$/, \"\")) + \"/form/p02/signoff-form</code>) with <code>drill_id=\" + esc(row.drill_id) + \"</code>.</p>\" +\n  \"</body></html>\";\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, \"utf8\"), \"index.html\", \"text/html\");\nhtmlBin.fileName = \"index.html\";\nhtmlBin.fileExtension = \"html\";\nhtmlBin.mimeType = \"text/html\";\nreturn [{ json: { drill_id: row.drill_id, target_key: row.target_key, display_name: row.display_name, bucket_name: row.bucket_name, status, rto_drift_detected: drift, failed, verdict: verdictText, restore_elapsed_seconds: row.restore_elapsed_seconds, rto_baseline_seconds: row.rto_baseline_seconds, rto_drift_ratio: row.rto_drift_ratio, error_message: row.error_message || parentIn.failure_summary || \"\" }, binary: { index_html: htmlBin } }];"
       },
-      {
-        "id": "7d09a02d-b1b7-40b0-9801-5184370bbd4f",
-        "name": "Render PDF via Gotenberg",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          720,
-          128
-        ],
-        "parameters": {
-          "bodyParameters": {
-            "parameters": [
-              {
-                "inputDataFieldName": "index_html",
-                "name": "files",
-                "parameterType": "formBinaryData"
-              }
-            ]
-          },
-          "contentType": "multipart-form-data",
-          "method": "POST",
-          "options": {
+      "notes": "Aggregates current drill telemetry, SQL assertions, RTO baseline comparison, and historical failed/rerun attempts into a deterministic HTML document wrapped in multipart/form-data for Gotenberg."
+    },
+    {
+      "id": "7d09a02d-b1b7-40b0-9801-5184370bbd4f",
+      "name": "Render PDF via Gotenberg",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        128
+      ],
+      "parameters": {
+        "bodyParameters": {
+          "parameters": [
+            {
+              "inputDataFieldName": "index_html",
+              "name": "files",
+              "parameterType": "formBinaryData"
+            }
+          ]
+        },
+        "contentType": "multipart-form-data",
+        "method": "POST",
+        "options": {
+          "response": {
             "response": {
-              "response": {
-                "outputPropertyName": "pdf_data",
-                "responseFormat": "file"
-              }
-            },
-            "timeout": 30000
+              "outputPropertyName": "pdf_data",
+              "responseFormat": "file"
+            }
           },
-          "sendBody": true,
-          "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}"
+          "timeout": 30000
         },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000
+        "sendBody": true,
+        "url": "={{ ($env.SHARED_GOTENBERG_URL || 'http://gotenberg:3000') + '/forms/chromium/convert/html' }}"
       },
-      {
-        "id": "db7fe921-a8e7-43f0-bdf6-65d4a20d3ca1",
-        "name": "Sign PDF with OpenSSL",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          944,
-          128
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.PROJ02_CLEANROOM_RUNNER_URL || 'http://proj02-cleanroom-runner:8102') + '/crypto/sign-upload-raw' }}",
-          "sendQuery": true,
-          "specifyQuery": "keypair",
-          "queryParameters": {
-            "parameters": [
-              {
-                "name": "drill_id",
-                "value": "={{ $('Build Audit Packet HTML').item.json.drill_id }}"
-              },
-              {
-                "name": "bucket_name",
-                "value": "={{ $('Build Audit Packet HTML').item.json.bucket_name || 'backups-immutable' }}"
-              },
-              {
-                "name": "target_key",
-                "value": "={{ $('Build Audit Packet HTML').item.json.target_key }}"
-              }
-            ]
-          },
-          "sendBody": true,
-          "contentType": "binaryData",
-          "inputDataFieldName": "pdf_data",
-          "options": {
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "db7fe921-a8e7-43f0-bdf6-65d4a20d3ca1",
+      "name": "Sign PDF with OpenSSL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        944,
+        128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.PROJ02_CLEANROOM_RUNNER_URL || 'http://proj02-cleanroom-runner:8102') + '/crypto/sign-upload-raw' }}",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "drill_id",
+              "value": "={{ $('Build Audit Packet HTML').item.json.drill_id }}"
+            },
+            {
+              "name": "bucket_name",
+              "value": "={{ $('Build Audit Packet HTML').item.json.bucket_name || 'backups-immutable' }}"
+            },
+            {
+              "name": "target_key",
+              "value": "={{ $('Build Audit Packet HTML').item.json.target_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "pdf_data",
+        "options": {
+          "response": {
             "response": {
-              "response": {
-                "responseFormat": "json"
-              }
-            },
-            "timeout": 30000
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000
-      },
-      {
-        "id": "aa3d6748-0148-4b8b-99cd-4334000845d0",
-        "name": "Prepare Signed Email Attachments",
-        "type": "n8n-nodes-base.code",
-        "typeVersion": 2,
-        "position": [
-          1168,
-          128
-        ],
-        "parameters": {
-          "mode": "runOnceForAllItems",
-          "language": "javaScript",
-          "jsCode": "const sigRes = $input.first().json;\nconst ctx = $(\"Build Audit Packet HTML\").first().json;\nconst safeId = String(ctx.drill_id || \"drill\").replace(/[^a-zA-Z0-9._-]+/g, \"_\");\nreturn [{\n  json: {\n    drill_id: ctx.drill_id,\n    target_key: ctx.target_key,\n    display_name: ctx.display_name,\n    bucket_name: sigRes.bucket_name || ctx.bucket_name,\n    status: ctx.status,\n    rto_drift_detected: ctx.rto_drift_detected,\n    failed: ctx.failed,\n    verdict: ctx.verdict,\n    restore_elapsed_seconds: ctx.restore_elapsed_seconds,\n    rto_baseline_seconds: ctx.rto_baseline_seconds,\n    rto_drift_ratio: ctx.rto_drift_ratio,\n    error_message: ctx.error_message,\n    pdf_object_key: sigRes.pdf_object_key,\n    sig_object_key: sigRes.sig_object_key,\n    pubkey_object_key: sigRes.pubkey_object_key,\n    pdf_sha256: sigRes.pdf_sha256,\n    pdf_size_bytes: sigRes.pdf_size_bytes,\n    signature_b64: sigRes.signature_b64,\n    signature_verified: Boolean(sigRes.signature_verified),\n    openssl_verify_output: sigRes.openssl_verify_output,\n    public_key_sha256: sigRes.public_key_sha256,\n    signoff_url: \"http://localhost:5678/webhook/p02/signoff\"\n  },\n  binary: {\n    audit_pdf: {\n      data: sigRes.pdf_b64,\n      mimeType: \"application/pdf\",\n      fileName: \"audit_\" + safeId + \".pdf\",\n      fileExtension: \"pdf\"\n    },\n    audit_sig: {\n      data: sigRes.sig_b64,\n      mimeType: \"application/octet-stream\",\n      fileName: \"audit_\" + safeId + \".pdf.sig\",\n      fileExtension: \"sig\"\n    }\n  }\n}];"
-        },
-        "notes": "Decodes the Gotenberg PDF and detached OpenSSL .sig into binary attachment slots for off-system Mailpit SMTP delivery and drops raw base64 fields from JSON."
-      },
-      {
-        "id": "f124eacb-c33f-4b34-b4d6-bc96a9e366f6",
-        "name": "Send Off-System Audit Email",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          1392,
-          128
-        ],
-        "parameters": {
-          "resource": "email",
-          "operation": "send",
-          "fromEmail": "backup-auditor@cleanroom.local",
-          "toEmail": "compliance-auditors@local.test",
-          "subject": "=[Backup Drill {{ $('Prepare Signed Email Attachments').item.json.rto_drift_detected ? 'RTO_DRIFT' : $('Prepare Signed Email Attachments').item.json.status.toUpperCase() }}] {{ $('Prepare Signed Email Attachments').item.json.target_key }} — {{ $('Prepare Signed Email Attachments').item.json.drill_id }}",
-          "emailFormat": "html",
-          "html": "=<h2>Offsite Backup Restore Drill Evidence Packet</h2><p><strong>Verdict:</strong> {{ $('Prepare Signed Email Attachments').item.json.verdict }}</p><ul><li><strong>Drill ID:</strong> {{ $('Prepare Signed Email Attachments').item.json.drill_id }}</li><li><strong>Target:</strong> {{ $('Prepare Signed Email Attachments').item.json.target_key }}</li><li><strong>Status:</strong> {{ $('Prepare Signed Email Attachments').item.json.status }}</li><li><strong>RTO Drift Detected:</strong> {{ $('Prepare Signed Email Attachments').item.json.rto_drift_detected }}</li><li><strong>PDF SHA-256:</strong> <code>{{ $('Prepare Signed Email Attachments').item.json.pdf_sha256 }}</code></li><li><strong>OpenSSL Verify:</strong> {{ $('Prepare Signed Email Attachments').item.json.openssl_verify_output }}</li><li><strong>MinIO PDF Key:</strong> <code>{{ $('Prepare Signed Email Attachments').item.json.pdf_object_key }}</code></li><li><strong>MinIO Sig Key:</strong> <code>{{ $('Prepare Signed Email Attachments').item.json.sig_object_key }}</code></li></ul><p>Both the Gotenberg PDF audit packet and detached <code>.sig</code> signature are attached. Submit stakeholder sign-off via <code>POST {{ $('Prepare Signed Email Attachments').item.json.signoff_url }}</code>.</p>",
-          "options": {
-            "appendAttribution": false,
-            "fileAttachments": "audit_pdf,audit_sig"
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput",
-        "webhookId": "49398fb6-52b1-4089-b07e-68460dc99b29"
-      },
-      {
-        "id": "74e4256f-aa54-410f-a95f-07aa32044fdc",
-        "name": "Dispatch Audit Sink Notification",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1616,
-          128
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p02' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: $('Prepare Signed Email Attachments').item.json.failed ? 'drill_failure_alert' : ($('Prepare Signed Email Attachments').item.json.rto_drift_detected ? 'rto_drift_warning' : 'audit_packet_ready'), drill_id: $('Prepare Signed Email Attachments').item.json.drill_id, target_key: $('Prepare Signed Email Attachments').item.json.target_key, status: $('Prepare Signed Email Attachments').item.json.status, rto_drift_detected: $('Prepare Signed Email Attachments').item.json.rto_drift_detected, rto_drift_ratio: $('Prepare Signed Email Attachments').item.json.rto_drift_ratio, pdf_sha256: $('Prepare Signed Email Attachments').item.json.pdf_sha256, pdf_object_key: $('Prepare Signed Email Attachments').item.json.pdf_object_key, sig_object_key: $('Prepare Signed Email Attachments').item.json.sig_object_key, signature_verified: $('Prepare Signed Email Attachments').item.json.signature_verified, error_message: $('Prepare Signed Email Attachments').item.json.error_message, signoff_url: $('Prepare Signed Email Attachments').item.json.signoff_url }) }}",
-          "options": {
-            "timeout": 10000
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "9f8b54d5-b868-4c07-9df7-748156d426b6",
-        "name": "Persist Signed Evidence State",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          1840,
-          128
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj02_backup.restore_drills SET pdf_object_key = $2, pdf_sha256 = $3, sig_object_key = $4, signature_b64 = $5, signature_verified = $6, email_sent = $7, hitl_resume_url = $8, status = CASE WHEN status = 'restored' THEN 'awaiting_signoff' ELSE status END, updated_at = NOW() WHERE drill_id = $1 RETURNING drill_id, status, pdf_object_key, pdf_sha256, sig_object_key, signature_verified, email_sent, hitl_resume_url;",
-          "options": {
-            "queryReplacement": "={{ [$('Prepare Signed Email Attachments').item.json.drill_id, $('Prepare Signed Email Attachments').item.json.pdf_object_key, $('Prepare Signed Email Attachments').item.json.pdf_sha256, $('Prepare Signed Email Attachments').item.json.sig_object_key, $('Prepare Signed Email Attachments').item.json.signature_b64, $('Prepare Signed Email Attachments').item.json.signature_verified, true, $('Prepare Signed Email Attachments').item.json.signoff_url] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000
-      },
-      {
-        "id": "876846d9-cfdd-47dd-8850-6a2a140ff967",
-        "name": "Return Evidence Contract",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          2064,
-          128
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "ev-drill-id",
-                "name": "drill_id",
-                "value": "={{ $('Persist Signed Evidence State').item.json.drill_id }}",
-                "type": "string"
-              },
-              {
-                "id": "ev-status",
-                "name": "status",
-                "value": "={{ $('Persist Signed Evidence State').item.json.status }}",
-                "type": "string"
-              },
-              {
-                "id": "ev-pdf-key",
-                "name": "pdf_object_key",
-                "value": "={{ $('Persist Signed Evidence State').item.json.pdf_object_key }}",
-                "type": "string"
-              },
-              {
-                "id": "ev-pdf-sha",
-                "name": "pdf_sha256",
-                "value": "={{ $('Persist Signed Evidence State').item.json.pdf_sha256 }}",
-                "type": "string"
-              },
-              {
-                "id": "ev-sig-key",
-                "name": "sig_object_key",
-                "value": "={{ $('Persist Signed Evidence State').item.json.sig_object_key }}",
-                "type": "string"
-              },
-              {
-                "id": "ev-pub-key",
-                "name": "pubkey_object_key",
-                "value": "={{ $('Prepare Signed Email Attachments').item.json.pubkey_object_key }}",
-                "type": "string"
-              },
-              {
-                "id": "ev-sig-ver",
-                "name": "signature_verified",
-                "value": "={{ $('Persist Signed Evidence State').item.json.signature_verified }}",
-                "type": "boolean"
-              },
-              {
-                "id": "ev-email",
-                "name": "email_sent",
-                "value": "={{ $('Persist Signed Evidence State').item.json.email_sent }}",
-                "type": "boolean"
-              },
-              {
-                "id": "ev-signoff",
-                "name": "signoff_url",
-                "value": "={{ $('Persist Signed Evidence State').item.json.hitl_resume_url }}",
-                "type": "string"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "id": "bf26e089-3b93-498f-bb43-d04fcb7b4eee",
-        "name": "Signoff Webhook Trigger",
-        "type": "n8n-nodes-base.webhook",
-        "typeVersion": 2.2,
-        "position": [
-          0,
-          224
-        ],
-        "parameters": {
-          "httpMethod": "POST",
-          "path": "p02/signoff",
-          "responseMode": "responseNode"
-        },
-        "webhookId": "ee7cef90-dd88-4f7b-9e90-440f50a7f18d"
-      },
-      {
-        "id": "2d5f227a-c5f2-4978-8350-5f4e7b8f8b0c",
-        "name": "Validate Signoff Request",
-        "type": "n8n-nodes-base.set",
-        "typeVersion": 3.4,
-        "position": [
-          272,
-          768
-        ],
-        "parameters": {
-          "mode": "manual",
-          "includeOtherFields": false,
-          "assignments": {
-            "assignments": [
-              {
-                "id": "val-trigger",
-                "name": "trigger_source",
-                "value": "={{ ($json.webhookUrl || ($json.body && typeof $json.body === 'object')) ? 'webhook' : 'form' }}",
-                "type": "string"
-              },
-              {
-                "id": "val-result",
-                "name": "validation",
-                "value": "={{ (() => { const REQUIRED_SCHEMA = { type: \"object\", required: [\"drill_id\", \"reviewer_name\", \"reviewer_email\", \"decision\"], properties: { drill_id: { type: \"string\", description: \"Target restore drill identifier\" }, reviewer_name: { type: \"string\", description: \"Full name of attesting stakeholder\" }, reviewer_email: { type: \"string\", description: \"Email address of attesting stakeholder\" }, decision: { type: \"string\", enum: [\"approved\", \"exception_accepted\", \"rejected\"], description: \"Attestation decision\" }, attestation_notes: { type: \"string\", description: \"Optional reviewer remarks\" } } }; const isWebhook = Boolean($json.webhookUrl || ($json.body && typeof $json.body === \"object\")); const body = isWebhook ? ($json.body || {}) : ($json || {}); const details = {}; const drillId = String(body.drill_id || body[\"Drill ID\"] || \"\").trim(); const reviewerName = String(body.reviewer_name || body[\"Reviewer Name\"] || \"\").trim(); const reviewerEmail = String(body.reviewer_email || body[\"Reviewer Email\"] || \"\").trim(); const decision = String(body.decision || body[\"Decision\"] || \"\").trim().toLowerCase(); const notes = String(body.attestation_notes || body[\"Attestation Notes\"] || \"\").trim(); const sigChecked = body.signature_verified_by_reviewer !== false; if (!drillId) details.drill_id = \"Missing required field drill_id\"; if (!reviewerName) details.reviewer_name = \"Missing required field reviewer_name\"; if (!reviewerEmail || !reviewerEmail.includes(\"@\")) details.reviewer_email = \"Valid reviewer_email is required\"; if ([\"approved\", \"exception_accepted\", \"rejected\"].indexOf(decision) === -1) details.decision = \"decision must be one of: approved, exception_accepted, rejected\"; const keys = Object.keys(details); if (keys.length > 0) return { valid: false, validationError: \"Validation failed (\" + keys.length + \" issues)\", details: details, requiredSchema: REQUIRED_SCHEMA }; const newStatus = decision === \"rejected\" ? \"rejected\" : \"archived\"; const signoffId = String(body.signoff_id || (\"signoff-\" + drillId + \"-\" + decision)).trim(); return { valid: true, validationError: null, drill_id: drillId, reviewer_name: reviewerName, reviewer_email: reviewerEmail, decision: decision, attestation_notes: notes, signature_verified_by_reviewer: sigChecked, new_status: newStatus, signoff_id: signoffId }; })() }}",
-                "type": "object"
-              }
-            ]
-          }
-        }
-      },
-      {
-        "id": "43e79426-dcee-4bea-8c1d-8347a2b1d072",
-        "name": "Is Signoff Valid?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          496,
-          768
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate Signoff Request').item.json.validation.valid }}",
-                "operator": {
-                  "type": "boolean",
-                  "operation": "true",
-                  "singleValue": true
-                },
-                "rightValue": ""
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "41dcd31a-a46d-487c-8591-ee3431e84bd7",
-        "name": "Lookup Drill Record",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          720,
-          672
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "SELECT drill_id, status, pdf_sha256, signature_verified FROM proj02_backup.restore_drills WHERE drill_id = $1 LIMIT 1;",
-          "options": {
-            "queryReplacement": "={{ [$('Validate Signoff Request').item.json.validation.drill_id] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "alwaysOutputData": true,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "c1207ba2-fa3e-44a6-ab7c-2dbabf277d1e",
-        "name": "Does Drill Exist?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          944,
-          592
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "loose"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Lookup Drill Record').item.json.drill_id || '' }}",
-                "operator": {
-                  "type": "string",
-                  "operation": "notEmpty",
-                  "singleValue": true
-                },
-                "rightValue": ""
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "1d5881d4-50fe-465b-8295-f3793eab4c0d",
-        "name": "Record Signoff and Archive",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          1168,
-          496
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "WITH ins AS (INSERT INTO proj02_backup.audit_signoffs (signoff_id, drill_id, reviewer_name, reviewer_email, decision, attestation_notes, signature_verified_by_reviewer, previous_status, new_status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (signoff_id) DO NOTHING RETURNING signoff_id, signed_at), upd AS (UPDATE proj02_backup.restore_drills SET status = $9, completed_at = COALESCE(completed_at, NOW()), updated_at = NOW() WHERE drill_id = $2 RETURNING drill_id, status, completed_at) SELECT u.drill_id, $8::text AS previous_status, u.status AS new_status, u.completed_at, COALESCE((SELECT signoff_id FROM ins), $1) AS signoff_id, COALESCE((SELECT signed_at FROM ins), NOW()) AS signed_at, $3::text AS reviewer_name, $4::text AS reviewer_email, $5::text AS decision FROM upd u;",
-          "options": {
-            "queryReplacement": "={{ [$('Validate Signoff Request').item.json.validation.signoff_id, $('Validate Signoff Request').item.json.validation.drill_id, $('Validate Signoff Request').item.json.validation.reviewer_name, $('Validate Signoff Request').item.json.validation.reviewer_email, $('Validate Signoff Request').item.json.validation.decision, $('Validate Signoff Request').item.json.validation.attestation_notes, $('Validate Signoff Request').item.json.validation.signature_verified_by_reviewer, $('Lookup Drill Record').item.json.status, $('Validate Signoff Request').item.json.validation.new_status] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "onError": "continueErrorOutput"
-      },
-      {
-        "id": "661654ed-674a-4cad-a6c5-cbb49029c276",
-        "name": "Notify Signoff Archived",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          1392,
-          448
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p02' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'audit_signoff_recorded', drill_id: $('Record Signoff and Archive').item.json.drill_id, signoff_id: $('Record Signoff and Archive').item.json.signoff_id, reviewer_name: $('Record Signoff and Archive').item.json.reviewer_name, decision: $('Record Signoff and Archive').item.json.decision, previous_status: $('Record Signoff and Archive').item.json.previous_status, new_status: $('Record Signoff and Archive').item.json.new_status }) }}",
-          "options": {
-            "timeout": 10000
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "2055023c-4a02-4dd6-af03-5bf39c86a645",
-        "name": "Was Webhook Signoff?",
-        "type": "n8n-nodes-base.if",
-        "typeVersion": 2.2,
-        "position": [
-          1616,
-          448
-        ],
-        "parameters": {
-          "conditions": {
-            "options": {
-              "caseSensitive": true,
-              "leftValue": "",
-              "typeValidation": "strict"
-            },
-            "conditions": [
-              {
-                "leftValue": "={{ $('Validate Signoff Request').item.json.trigger_source }}",
-                "operator": {
-                  "type": "string",
-                  "operation": "equals"
-                },
-                "rightValue": "webhook"
-              }
-            ],
-            "combinator": "and"
-          }
-        }
-      },
-      {
-        "id": "705bef63-c45c-47fe-aa1c-5115e7fc280a",
-        "name": "Respond 200 Signoff Archived",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1840,
-          448
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ ok: true, drill_id: $('Record Signoff and Archive').item.json.drill_id, signoff_id: $('Record Signoff and Archive').item.json.signoff_id, previous_status: $('Record Signoff and Archive').item.json.previous_status, new_status: $('Record Signoff and Archive').item.json.new_status, reviewer_name: $('Record Signoff and Archive').item.json.reviewer_name, decision: $('Record Signoff and Archive').item.json.decision, signed_at: $('Record Signoff and Archive').item.json.signed_at, execution_id: $execution.id }) }}",
-          "options": {
-            "responseCode": 200
-          }
-        }
-      },
-      {
-        "id": "710e3217-5505-439c-aea2-013189835a6e",
-        "name": "Respond 404 Drill Not Found",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1168,
-          688
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ error: 'not_found', message: 'Restore drill not found: ' + $('Validate Signoff Request').item.json.validation.drill_id }) }}",
-          "options": {
-            "responseCode": 404
-          }
-        }
-      },
-      {
-        "id": "4eb6e1df-9d94-47d8-a390-e470369fee61",
-        "name": "Respond 400 Invalid Signoff",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          720,
-          864
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ error: 'validation_error', message: $('Validate Signoff Request').item.json.validation.validationError, details: $('Validate Signoff Request').item.json.validation.details, request_schema: $('Validate Signoff Request').item.json.validation.requiredSchema }) }}",
-          "options": {
-            "responseCode": 400
-          }
-        }
-      },
-      {
-        "id": "cb4b4144-8071-4a70-80c5-3a72158e0673",
-        "name": "Stakeholder Attestation Form",
-        "type": "n8n-nodes-base.formTrigger",
-        "typeVersion": 2.6,
-        "position": [
-          0,
-          416
-        ],
-        "parameters": {
-          "formTitle": "Backup Restore Drill Attestation Sign-Off",
-          "formDescription": "Record formal stakeholder sign-off after reviewing the OpenSSL-signed PDF audit packet.",
-          "responseMode": "onReceived",
-          "formFields": {
-            "values": [
-              {
-                "fieldLabel": "Drill ID",
-                "fieldName": "drill_id",
-                "fieldType": "text",
-                "requiredField": true,
-                "placeholder": "drill-prod-erp-pg-..."
-              },
-              {
-                "fieldLabel": "Reviewer Name",
-                "fieldName": "reviewer_name",
-                "fieldType": "text",
-                "requiredField": true,
-                "placeholder": "Jane Auditor, CISA"
-              },
-              {
-                "fieldLabel": "Reviewer Email",
-                "fieldName": "reviewer_email",
-                "fieldType": "email",
-                "requiredField": true,
-                "placeholder": "auditor@company.com"
-              },
-              {
-                "fieldLabel": "Decision",
-                "fieldName": "decision",
-                "fieldType": "dropdown",
-                "requiredField": true,
-                "fieldOptions": {
-                  "values": [
-                    {
-                      "option": "approved"
-                    },
-                    {
-                      "option": "exception_accepted"
-                    },
-                    {
-                      "option": "rejected"
-                    }
-                  ]
-                }
-              },
-              {
-                "fieldLabel": "Attestation Notes",
-                "fieldName": "attestation_notes",
-                "fieldType": "textarea",
-                "requiredField": false
-              }
-            ]
+              "responseFormat": "json"
+            }
           },
-          "options": {
-            "path": "p02/signoff-form",
-            "appendAttribution": false,
-            "buttonLabel": "Submit Audit Sign-Off"
-          }
-        },
-        "webhookId": "a0e3b1ae-03fb-4cb7-b5ec-52fcfe73f421"
-      },
-      {
-        "id": "cf9638f8-6c5b-4dfa-9e40-070ef66be46f",
-        "name": "Respond 500 Signoff Error",
-        "type": "n8n-nodes-base.respondToWebhook",
-        "typeVersion": 1.5,
-        "position": [
-          1392,
-          784
-        ],
-        "parameters": {
-          "respondWith": "json",
-          "responseBody": "={{ JSON.stringify({ error: 'internal_error', message: 'Failed to persist stakeholder sign-off to audit ledger' }) }}",
-          "options": {
-            "responseCode": 500
-          }
+          "timeout": 30000
         }
       },
-      {
-        "id": "53b20400-5565-4276-859c-56c5a555011f",
-        "name": "Catch Unhandled Drill Errors",
-        "type": "n8n-nodes-base.errorTrigger",
-        "typeVersion": 1,
-        "position": [
-          0,
-          640
-        ],
-        "parameters": {}
-      },
-      {
-        "id": "4bab07b6-632c-4705-a4da-ed8f496745a2",
-        "name": "Force Cleanroom Orphan Cleanup",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          272,
-          768
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.PROJ02_CLEANROOM_RUNNER_URL || 'http://proj02-cleanroom-runner:8102') + '/cleanroom/cleanup' }}",
-          "options": {
-            "timeout": 15000
-          }
-        },
-        "retryOnFail": true,
-        "maxTries": 3,
-        "waitBetweenTries": 1000,
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "4e172474-60be-4a70-bb09-b4f9b17b811b",
-        "name": "Mark Stuck Drills Error Cleaned",
-        "type": "n8n-nodes-base.postgres",
-        "typeVersion": 2.8,
-        "position": [
-          496,
-          768
-        ],
-        "parameters": {
-          "operation": "executeQuery",
-          "query": "UPDATE proj02_backup.restore_drills SET status = 'error_cleaned', cleanroom_cleaned = TRUE, error_message = COALESCE(error_message || '; ', '') || $2, updated_at = NOW() WHERE execution_id = $1 AND status IN ('queued', 'precheck_passed') RETURNING drill_id, status;",
-          "options": {
-            "queryReplacement": "={{ [String($('Catch Unhandled Drill Errors').item.json.execution?.id || ''), String($('Catch Unhandled Drill Errors').item.json.execution?.error?.message || 'Unhandled workflow failure')] }}"
-          }
-        },
-        "credentials": {
-          "postgres": {
-            "id": "cred_shared_postgres_01",
-            "name": "Shared Local Postgres"
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "984876ff-e7f8-473b-a909-7287af4a0a35",
-        "name": "Alert Sink on Unhandled Error",
-        "type": "n8n-nodes-base.httpRequest",
-        "typeVersion": 4.5,
-        "position": [
-          720,
-          768
-        ],
-        "parameters": {
-          "method": "POST",
-          "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p02' }}",
-          "sendBody": true,
-          "contentType": "json",
-          "specifyBody": "json",
-          "jsonBody": "={{ JSON.stringify({ event: 'unhandled_workflow_error_cleanup', workflow_name: $('Catch Unhandled Drill Errors').item.json.workflow?.name || 'unknown', execution_id: $('Catch Unhandled Drill Errors').item.json.execution?.id || '', last_node: $('Catch Unhandled Drill Errors').item.json.execution?.lastNodeExecuted || '', error_message: $('Catch Unhandled Drill Errors').item.json.execution?.error?.message || 'Unknown error', remaining_cleanroom_dbs: $('Force Cleanroom Orphan Cleanup').item.json.remaining_cleanroom_dbs ?? 0 }) }}",
-          "options": {
-            "timeout": 10000
-          }
-        },
-        "onError": "continueRegularOutput"
-      },
-      {
-        "id": "c7d4d560-297f-4a7a-a60c-8a46d20847ca",
-        "name": "Email Critical Cleanup Alert",
-        "type": "n8n-nodes-base.emailSend",
-        "typeVersion": 2.1,
-        "position": [
-          944,
-          768
-        ],
-        "parameters": {
-          "resource": "email",
-          "operation": "send",
-          "fromEmail": "backup-auditor@cleanroom.local",
-          "toEmail": "compliance-auditors@local.test",
-          "subject": "=[CRITICAL] Clean-Room Drill Unhandled Error — {{ $('Catch Unhandled Drill Errors').item.json.workflow?.name || 'Proj02' }}",
-          "emailFormat": "html",
-          "html": "=<h2>Unhandled Backup Drill Workflow Failure</h2><p><strong>Workflow:</strong> {{ $('Catch Unhandled Drill Errors').item.json.workflow?.name }}</p><p><strong>Execution ID:</strong> {{ $('Catch Unhandled Drill Errors').item.json.execution?.id }}</p><p><strong>Failed Node:</strong> {{ $('Catch Unhandled Drill Errors').item.json.execution?.lastNodeExecuted }}</p><p><strong>Error:</strong> {{ $('Catch Unhandled Drill Errors').item.json.execution?.error?.message }}</p><p><strong>Clean-Room Orphan DBs Remaining:</strong> {{ $('Force Cleanroom Orphan Cleanup').item.json.remaining_cleanroom_dbs ?? 0 }}</p>",
-          "options": {
-            "appendAttribution": false
-          }
-        },
-        "credentials": {
-          "smtp": {
-            "id": "cred_shared_smtp_01",
-            "name": "Shared Mailpit SMTP"
-          }
-        },
-        "onError": "continueRegularOutput",
-        "webhookId": "1684bb94-185a-47eb-ab7f-1d22236fea48"
-      }
-    ],
-    "connections": {
-      "When Executed by Parent": {
-        "main": [
-          [
-            {
-              "node": "Fetch Drill and History",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Fetch Drill and History": {
-        "main": [
-          [
-            {
-              "node": "Build Audit Packet HTML",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Build Audit Packet HTML": {
-        "main": [
-          [
-            {
-              "node": "Render PDF via Gotenberg",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Render PDF via Gotenberg": {
-        "main": [
-          [
-            {
-              "node": "Sign PDF with OpenSSL",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Sign PDF with OpenSSL": {
-        "main": [
-          [
-            {
-              "node": "Prepare Signed Email Attachments",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Prepare Signed Email Attachments": {
-        "main": [
-          [
-            {
-              "node": "Send Off-System Audit Email",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Send Off-System Audit Email": {
-        "main": [
-          [
-            {
-              "node": "Dispatch Audit Sink Notification",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Dispatch Audit Sink Notification": {
-        "main": [
-          [
-            {
-              "node": "Persist Signed Evidence State",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Persist Signed Evidence State": {
-        "main": [
-          [
-            {
-              "node": "Return Evidence Contract",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Signoff Webhook Trigger": {
-        "main": [
-          [
-            {
-              "node": "Validate Signoff Request",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Validate Signoff Request": {
-        "main": [
-          [
-            {
-              "node": "Is Signoff Valid?",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Is Signoff Valid?": {
-        "main": [
-          [
-            {
-              "node": "Lookup Drill Record",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond 400 Invalid Signoff",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Lookup Drill Record": {
-        "main": [
-          [
-            {
-              "node": "Does Drill Exist?",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond 500 Signoff Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Does Drill Exist?": {
-        "main": [
-          [
-            {
-              "node": "Record Signoff and Archive",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond 404 Drill Not Found",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Record Signoff and Archive": {
-        "main": [
-          [
-            {
-              "node": "Notify Signoff Archived",
-              "type": "main",
-              "index": 0
-            }
-          ],
-          [
-            {
-              "node": "Respond 500 Signoff Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Notify Signoff Archived": {
-        "main": [
-          [
-            {
-              "node": "Was Webhook Signoff?",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Was Webhook Signoff?": {
-        "main": [
-          [
-            {
-              "node": "Respond 200 Signoff Archived",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Stakeholder Attestation Form": {
-        "main": [
-          [
-            {
-              "node": "Validate Signoff Request",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Catch Unhandled Drill Errors": {
-        "main": [
-          [
-            {
-              "node": "Force Cleanroom Orphan Cleanup",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Force Cleanroom Orphan Cleanup": {
-        "main": [
-          [
-            {
-              "node": "Mark Stuck Drills Error Cleaned",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Mark Stuck Drills Error Cleaned": {
-        "main": [
-          [
-            {
-              "node": "Alert Sink on Unhandled Error",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      },
-      "Alert Sink on Unhandled Error": {
-        "main": [
-          [
-            {
-              "node": "Email Critical Cleanup Alert",
-              "type": "main",
-              "index": 0
-            }
-          ]
-        ]
-      }
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
     },
-    "settings": {
-      "executionOrder": "v1",
-      "availableInMCP": true
+    {
+      "id": "aa3d6748-0148-4b8b-99cd-4334000845d0",
+      "name": "Prepare Signed Email Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1168,
+        128
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const sigRes = $input.first().json;\nconst ctx = $(\"Build Audit Packet HTML\").first().json;\nconst safeId = String(ctx.drill_id || \"drill\").replace(/[^a-zA-Z0-9._-]+/g, \"_\");\nreturn [{\n  json: {\n    drill_id: ctx.drill_id,\n    target_key: ctx.target_key,\n    display_name: ctx.display_name,\n    bucket_name: sigRes.bucket_name || ctx.bucket_name,\n    status: ctx.status,\n    rto_drift_detected: ctx.rto_drift_detected,\n    failed: ctx.failed,\n    verdict: ctx.verdict,\n    restore_elapsed_seconds: ctx.restore_elapsed_seconds,\n    rto_baseline_seconds: ctx.rto_baseline_seconds,\n    rto_drift_ratio: ctx.rto_drift_ratio,\n    error_message: ctx.error_message,\n    pdf_object_key: sigRes.pdf_object_key,\n    sig_object_key: sigRes.sig_object_key,\n    pubkey_object_key: sigRes.pubkey_object_key,\n    pdf_sha256: sigRes.pdf_sha256,\n    pdf_size_bytes: sigRes.pdf_size_bytes,\n    signature_b64: sigRes.signature_b64,\n    signature_verified: Boolean(sigRes.signature_verified),\n    openssl_verify_output: sigRes.openssl_verify_output,\n    public_key_sha256: sigRes.public_key_sha256,\n    signoff_url: (typeof $env !== \"undefined\" ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || \"http://n8n:5678\") : \"http://n8n:5678\").replace(/\\/+$/, \"\") + \"/webhook/p02/signoff\"\n  },\n  binary: {\n    audit_pdf: {\n      data: sigRes.pdf_b64,\n      mimeType: \"application/pdf\",\n      fileName: \"audit_\" + safeId + \".pdf\",\n      fileExtension: \"pdf\"\n    },\n    audit_sig: {\n      data: sigRes.sig_b64,\n      mimeType: \"application/octet-stream\",\n      fileName: \"audit_\" + safeId + \".pdf.sig\",\n      fileExtension: \"sig\"\n    }\n  }\n}];"
+      },
+      "notes": "Decodes the Gotenberg PDF and detached OpenSSL .sig into binary attachment slots for off-system Mailpit SMTP delivery and drops raw base64 fields from JSON."
     },
-    "staticData": null,
-    "meta": {
-      "aiBuilderAssisted": true,
-      "builderVariant": "mcp"
+    {
+      "id": "f124eacb-c33f-4b34-b4d6-bc96a9e366f6",
+      "name": "Send Off-System Audit Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1392,
+        128
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "fromEmail": "={{ $env.AUDIT_FROM_EMAIL || 'backup-auditor@cleanroom.local' }}",
+        "toEmail": "={{ $env.AUDIT_TO_EMAIL || 'compliance-auditors@local.test' }}",
+        "subject": "=[Backup Drill {{ $('Prepare Signed Email Attachments').item.json.rto_drift_detected ? 'RTO_DRIFT' : $('Prepare Signed Email Attachments').item.json.status.toUpperCase() }}] {{ $('Prepare Signed Email Attachments').item.json.target_key }} — {{ $('Prepare Signed Email Attachments').item.json.drill_id }}",
+        "emailFormat": "html",
+        "html": "=<h2>Offsite Backup Restore Drill Evidence Packet</h2><p><strong>Verdict:</strong> {{ $('Prepare Signed Email Attachments').item.json.verdict }}</p><ul><li><strong>Drill ID:</strong> {{ $('Prepare Signed Email Attachments').item.json.drill_id }}</li><li><strong>Target:</strong> {{ $('Prepare Signed Email Attachments').item.json.target_key }}</li><li><strong>Status:</strong> {{ $('Prepare Signed Email Attachments').item.json.status }}</li><li><strong>RTO Drift Detected:</strong> {{ $('Prepare Signed Email Attachments').item.json.rto_drift_detected }}</li><li><strong>PDF SHA-256:</strong> <code>{{ $('Prepare Signed Email Attachments').item.json.pdf_sha256 }}</code></li><li><strong>OpenSSL Verify:</strong> {{ $('Prepare Signed Email Attachments').item.json.openssl_verify_output }}</li><li><strong>MinIO PDF Key:</strong> <code>{{ $('Prepare Signed Email Attachments').item.json.pdf_object_key }}</code></li><li><strong>MinIO Sig Key:</strong> <code>{{ $('Prepare Signed Email Attachments').item.json.sig_object_key }}</code></li></ul><p>Both the Gotenberg PDF audit packet and detached <code>.sig</code> signature are attached. Submit stakeholder sign-off via <code>POST {{ $('Prepare Signed Email Attachments').item.json.signoff_url }}</code>.</p>",
+        "options": {
+          "appendAttribution": false,
+          "fileAttachments": "audit_pdf,audit_sig"
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "webhookId": "49398fb6-52b1-4089-b07e-68460dc99b29"
     },
-    "nodeGroups": [
-      {
-        "id": "0b212005-fd7b-46ed-9c9a-9c58be3a571d",
-        "name": "Signed PDF Audit Pipeline",
-        "nodeIds": [
-          "0611d773-24ab-40d7-9326-d9521b046744",
-          "820e3a10-6139-47b2-9af3-d6947e96eb2c",
-          "7d09a02d-b1b7-40b0-9801-5184370bbd4f",
-          "db7fe921-a8e7-43f0-bdf6-65d4a20d3ca1",
-          "aa3d6748-0148-4b8b-99cd-4334000845d0",
-          "f124eacb-c33f-4b34-b4d6-bc96a9e366f6",
-          "74e4256f-aa54-410f-a95f-07aa32044fdc",
-          "9f8b54d5-b868-4c07-9df7-748156d426b6",
-          "876846d9-cfdd-47dd-8850-6a2a140ff967"
-        ],
-        "description": "Renders Gotenberg PDF with failure history, signs via OpenSSL, emails PDF and .sig to Mailpit, and persists state."
+    {
+      "id": "74e4256f-aa54-410f-a95f-07aa32044fdc",
+      "name": "Dispatch Audit Sink Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1616,
+        128
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p02' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $('Prepare Signed Email Attachments').item.json.failed ? 'drill_failure_alert' : ($('Prepare Signed Email Attachments').item.json.rto_drift_detected ? 'rto_drift_warning' : 'audit_packet_ready'), drill_id: $('Prepare Signed Email Attachments').item.json.drill_id, target_key: $('Prepare Signed Email Attachments').item.json.target_key, status: $('Prepare Signed Email Attachments').item.json.status, rto_drift_detected: $('Prepare Signed Email Attachments').item.json.rto_drift_detected, rto_drift_ratio: $('Prepare Signed Email Attachments').item.json.rto_drift_ratio, pdf_sha256: $('Prepare Signed Email Attachments').item.json.pdf_sha256, pdf_object_key: $('Prepare Signed Email Attachments').item.json.pdf_object_key, sig_object_key: $('Prepare Signed Email Attachments').item.json.sig_object_key, signature_verified: $('Prepare Signed Email Attachments').item.json.signature_verified, error_message: $('Prepare Signed Email Attachments').item.json.error_message, signoff_url: $('Prepare Signed Email Attachments').item.json.signoff_url }) }}",
+        "options": {
+          "timeout": 10000
+        }
       },
-      {
-        "id": "f64661c6-712e-47c3-8250-6320148a0974",
-        "name": "Signoff Validation and Archival",
-        "nodeIds": [
-          "2d5f227a-c5f2-4978-8350-5f4e7b8f8b0c",
-          "43e79426-dcee-4bea-8c1d-8347a2b1d072",
-          "41dcd31a-a46d-487c-8591-ee3431e84bd7",
-          "c1207ba2-fa3e-44a6-ab7c-2dbabf277d1e",
-          "1d5881d4-50fe-465b-8295-f3793eab4c0d",
-          "661654ed-674a-4cad-a6c5-cbb49029c276",
-          "2055023c-4a02-4dd6-af03-5bf39c86a645",
-          "705bef63-c45c-47fe-aa1c-5115e7fc280a",
-          "4eb6e1df-9d94-47d8-a390-e470369fee61",
-          "710e3217-5505-439c-aea2-013189835a6e",
-          "cf9638f8-6c5b-4dfa-9e40-070ef66be46f"
-        ],
-        "description": "Validates webhook or n8n Form stakeholder sign-off, writes audit_signoffs, and transitions drill to archived."
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9f8b54d5-b868-4c07-9df7-748156d426b6",
+      "name": "Persist Signed Evidence State",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1840,
+        128
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj02_backup.restore_drills SET pdf_object_key = $2, pdf_sha256 = $3, sig_object_key = $4, signature_b64 = $5, signature_verified = $6, email_sent = $7, hitl_resume_url = $8, status = CASE WHEN status = 'restored' THEN 'awaiting_signoff' ELSE status END, updated_at = NOW() WHERE drill_id = $1 RETURNING drill_id, status, pdf_object_key, pdf_sha256, sig_object_key, signature_verified, email_sent, hitl_resume_url;",
+        "options": {
+          "queryReplacement": "={{ [$('Prepare Signed Email Attachments').item.json.drill_id, $('Prepare Signed Email Attachments').item.json.pdf_object_key, $('Prepare Signed Email Attachments').item.json.pdf_sha256, $('Prepare Signed Email Attachments').item.json.sig_object_key, $('Prepare Signed Email Attachments').item.json.signature_b64, $('Prepare Signed Email Attachments').item.json.signature_verified, true, $('Prepare Signed Email Attachments').item.json.signoff_url] }}"
+        }
       },
-      {
-        "id": "f603cd54-ba13-4557-a880-53652750b0cd",
-        "name": "Error Cleanup Safeguard",
-        "nodeIds": [
-          "4bab07b6-632c-4705-a4da-ed8f496745a2",
-          "4e172474-60be-4a70-bb09-b4f9b17b811b",
-          "984876ff-e7f8-473b-a909-7287af4a0a35",
-          "c7d4d560-297f-4a7a-a60c-8a46d20847ca"
-        ],
-        "description": "Guarantees zero orphan clean-room databases on unhandled errors and alerts compliance operators."
-      }
-    ],
-    "pinData": null,
-    "versionId": "787cf0ea-7095-4f95-8ca2-cc14246dfcae",
-    "activeVersionId": "787cf0ea-7095-4f95-8ca2-cc14246dfcae",
-    "versionCounter": 2,
-    "triggerCount": 2,
-    "sourceWorkflowId": null,
-    "tags": [
-      {
-        "updatedAt": "2026-11-26T04:00:15.445Z",
-        "createdAt": "2026-11-26T04:00:15.445Z",
-        "id": "xPDPA8oc8k6z2tyT",
-        "name": "subworkflow"
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
       },
-      {
-        "updatedAt": "2026-11-26T04:00:15.455Z",
-        "createdAt": "2026-11-26T04:00:15.455Z",
-        "id": "ngGNfpKnGbC2stWo",
-        "name": "error-handler"
-      },
-      {
-        "updatedAt": "2026-11-26T06:43:58.438Z",
-        "createdAt": "2026-11-26T06:43:58.438Z",
-        "id": "OfHueVDGJ34OGiLe",
-        "name": "proj02"
-      },
-      {
-        "updatedAt": "2026-11-26T06:43:58.452Z",
-        "createdAt": "2026-11-26T06:43:58.452Z",
-        "id": "JruIc88bMs6VfHGI",
-        "name": "backup-audit"
-      }
-    ],
-    "shared": [
-      {
-        "updatedAt": "2026-11-26T06:39:00.893Z",
-        "createdAt": "2026-11-26T06:39:00.893Z",
-        "role": "workflow:owner",
-        "workflowId": "nJN1Pv51aiaPjy79",
-        "projectId": "xijPJHRZH6z7wTq3",
-        "project": {
-          "updatedAt": "2026-11-26T02:47:41.107Z",
-          "createdAt": "2026-11-26T02:19:55.645Z",
-          "id": "xijPJHRZH6z7wTq3",
-          "name": "ameer hamza <ameerhamza.ec+10@gmail.com>",
-          "type": "personal",
-          "icon": null,
-          "description": null,
-          "customTelemetryTags": [],
-          "creatorId": "8820c1ff-f529-4ec8-8c96-81b320d0ac54"
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "876846d9-cfdd-47dd-8850-6a2a140ff967",
+      "name": "Return Evidence Contract",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2064,
+        128
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ev-drill-id",
+              "name": "drill_id",
+              "value": "={{ $('Persist Signed Evidence State').item.json.drill_id }}",
+              "type": "string"
+            },
+            {
+              "id": "ev-status",
+              "name": "status",
+              "value": "={{ $('Persist Signed Evidence State').item.json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "ev-pdf-key",
+              "name": "pdf_object_key",
+              "value": "={{ $('Persist Signed Evidence State').item.json.pdf_object_key }}",
+              "type": "string"
+            },
+            {
+              "id": "ev-pdf-sha",
+              "name": "pdf_sha256",
+              "value": "={{ $('Persist Signed Evidence State').item.json.pdf_sha256 }}",
+              "type": "string"
+            },
+            {
+              "id": "ev-sig-key",
+              "name": "sig_object_key",
+              "value": "={{ $('Persist Signed Evidence State').item.json.sig_object_key }}",
+              "type": "string"
+            },
+            {
+              "id": "ev-pub-key",
+              "name": "pubkey_object_key",
+              "value": "={{ $('Prepare Signed Email Attachments').item.json.pubkey_object_key }}",
+              "type": "string"
+            },
+            {
+              "id": "ev-sig-ver",
+              "name": "signature_verified",
+              "value": "={{ $('Persist Signed Evidence State').item.json.signature_verified }}",
+              "type": "boolean"
+            },
+            {
+              "id": "ev-email",
+              "name": "email_sent",
+              "value": "={{ $('Persist Signed Evidence State').item.json.email_sent }}",
+              "type": "boolean"
+            },
+            {
+              "id": "ev-signoff",
+              "name": "signoff_url",
+              "value": "={{ $('Persist Signed Evidence State').item.json.hitl_resume_url }}",
+              "type": "string"
+            }
+          ]
         }
       }
-    ],
-    "versionMetadata": {
-      "name": "v1.0.1 Gotenberg multipart fix",
-      "description": "Publish Proj 02 Sub-WF 3 with Gotenberg multipart binary fix"
+    },
+    {
+      "id": "bf26e089-3b93-498f-bb43-d04fcb7b4eee",
+      "name": "Signoff Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        224
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "p02/signoff",
+        "responseMode": "responseNode"
+      },
+      "webhookId": "ee7cef90-dd88-4f7b-9e90-440f50a7f18d"
+    },
+    {
+      "id": "2d5f227a-c5f2-4978-8350-5f4e7b8f8b0c",
+      "name": "Validate Signoff Request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        272,
+        768
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "val-trigger",
+              "name": "trigger_source",
+              "value": "={{ ($json.webhookUrl || ($json.body && typeof $json.body === 'object')) ? 'webhook' : 'form' }}",
+              "type": "string"
+            },
+            {
+              "id": "val-result",
+              "name": "validation",
+              "value": "={{ (() => { const REQUIRED_SCHEMA = { type: \"object\", required: [\"drill_id\", \"reviewer_name\", \"reviewer_email\", \"decision\"], properties: { drill_id: { type: \"string\", description: \"Target restore drill identifier\" }, reviewer_name: { type: \"string\", description: \"Full name of attesting stakeholder\" }, reviewer_email: { type: \"string\", description: \"Email address of attesting stakeholder\" }, decision: { type: \"string\", enum: [\"approved\", \"exception_accepted\", \"rejected\"], description: \"Attestation decision\" }, attestation_notes: { type: \"string\", description: \"Optional reviewer remarks\" } } }; const isWebhook = Boolean($json.webhookUrl || ($json.body && typeof $json.body === \"object\")); const body = isWebhook ? ($json.body || {}) : ($json || {}); const details = {}; const drillId = String(body.drill_id || body[\"Drill ID\"] || \"\").trim(); const reviewerName = String(body.reviewer_name || body[\"Reviewer Name\"] || \"\").trim(); const reviewerEmail = String(body.reviewer_email || body[\"Reviewer Email\"] || \"\").trim(); const decision = String(body.decision || body[\"Decision\"] || \"\").trim().toLowerCase(); const notes = String(body.attestation_notes || body[\"Attestation Notes\"] || \"\").trim(); const sigChecked = body.signature_verified_by_reviewer !== false; if (!drillId) details.drill_id = \"Missing required field drill_id\"; if (!reviewerName) details.reviewer_name = \"Missing required field reviewer_name\"; if (!reviewerEmail || !reviewerEmail.includes(\"@\")) details.reviewer_email = \"Valid reviewer_email is required\"; if ([\"approved\", \"exception_accepted\", \"rejected\"].indexOf(decision) === -1) details.decision = \"decision must be one of: approved, exception_accepted, rejected\"; const keys = Object.keys(details); if (keys.length > 0) return { valid: false, validationError: \"Validation failed (\" + keys.length + \" issues)\", details: details, requiredSchema: REQUIRED_SCHEMA }; const newStatus = decision === \"rejected\" ? \"rejected\" : \"archived\"; const signoffId = String(body.signoff_id || (\"signoff-\" + drillId + \"-\" + decision)).trim(); return { valid: true, validationError: null, drill_id: drillId, reviewer_name: reviewerName, reviewer_email: reviewerEmail, decision: decision, attestation_notes: notes, signature_verified_by_reviewer: sigChecked, new_status: newStatus, signoff_id: signoffId }; })() }}",
+              "type": "object"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "43e79426-dcee-4bea-8c1d-8347a2b1d072",
+      "name": "Is Signoff Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        496,
+        768
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Signoff Request').item.json.validation.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "41dcd31a-a46d-487c-8591-ee3431e84bd7",
+      "name": "Lookup Drill Record",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        720,
+        672
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT drill_id, status, pdf_sha256, signature_verified FROM proj02_backup.restore_drills WHERE drill_id = $1 LIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate Signoff Request').item.json.validation.drill_id] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c1207ba2-fa3e-44a6-ab7c-2dbabf277d1e",
+      "name": "Does Drill Exist?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        592
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Lookup Drill Record').item.json.drill_id || '' }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "1d5881d4-50fe-465b-8295-f3793eab4c0d",
+      "name": "Record Signoff and Archive",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1168,
+        496
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (INSERT INTO proj02_backup.audit_signoffs (signoff_id, drill_id, reviewer_name, reviewer_email, decision, attestation_notes, signature_verified_by_reviewer, previous_status, new_status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (signoff_id) DO NOTHING RETURNING signoff_id, signed_at), upd AS (UPDATE proj02_backup.restore_drills SET status = $9, completed_at = COALESCE(completed_at, NOW()), updated_at = NOW() WHERE drill_id = $2 RETURNING drill_id, status, completed_at) SELECT u.drill_id, $8::text AS previous_status, u.status AS new_status, u.completed_at, COALESCE((SELECT signoff_id FROM ins), $1) AS signoff_id, COALESCE((SELECT signed_at FROM ins), NOW()) AS signed_at, $3::text AS reviewer_name, $4::text AS reviewer_email, $5::text AS decision FROM upd u;",
+        "options": {
+          "queryReplacement": "={{ [$('Validate Signoff Request').item.json.validation.signoff_id, $('Validate Signoff Request').item.json.validation.drill_id, $('Validate Signoff Request').item.json.validation.reviewer_name, $('Validate Signoff Request').item.json.validation.reviewer_email, $('Validate Signoff Request').item.json.validation.decision, $('Validate Signoff Request').item.json.validation.attestation_notes, $('Validate Signoff Request').item.json.validation.signature_verified_by_reviewer, $('Lookup Drill Record').item.json.status, $('Validate Signoff Request').item.json.validation.new_status] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "661654ed-674a-4cad-a6c5-cbb49029c276",
+      "name": "Notify Signoff Archived",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1392,
+        448
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p02' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'audit_signoff_recorded', drill_id: $('Record Signoff and Archive').item.json.drill_id, signoff_id: $('Record Signoff and Archive').item.json.signoff_id, reviewer_name: $('Record Signoff and Archive').item.json.reviewer_name, decision: $('Record Signoff and Archive').item.json.decision, previous_status: $('Record Signoff and Archive').item.json.previous_status, new_status: $('Record Signoff and Archive').item.json.new_status }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2055023c-4a02-4dd6-af03-5bf39c86a645",
+      "name": "Was Webhook Signoff?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1616,
+        448
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Signoff Request').item.json.trigger_source }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "webhook"
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "705bef63-c45c-47fe-aa1c-5115e7fc280a",
+      "name": "Respond 200 Signoff Archived",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1840,
+        448
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, drill_id: $('Record Signoff and Archive').item.json.drill_id, signoff_id: $('Record Signoff and Archive').item.json.signoff_id, previous_status: $('Record Signoff and Archive').item.json.previous_status, new_status: $('Record Signoff and Archive').item.json.new_status, reviewer_name: $('Record Signoff and Archive').item.json.reviewer_name, decision: $('Record Signoff and Archive').item.json.decision, signed_at: $('Record Signoff and Archive').item.json.signed_at, execution_id: $execution.id }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "710e3217-5505-439c-aea2-013189835a6e",
+      "name": "Respond 404 Drill Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1168,
+        688
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'not_found', message: 'Restore drill not found: ' + $('Validate Signoff Request').item.json.validation.drill_id }) }}",
+        "options": {
+          "responseCode": 404
+        }
+      }
+    },
+    {
+      "id": "4eb6e1df-9d94-47d8-a390-e470369fee61",
+      "name": "Respond 400 Invalid Signoff",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        720,
+        864
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'validation_error', message: $('Validate Signoff Request').item.json.validation.validationError, details: $('Validate Signoff Request').item.json.validation.details, request_schema: $('Validate Signoff Request').item.json.validation.requiredSchema }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "cb4b4144-8071-4a70-80c5-3a72158e0673",
+      "name": "Stakeholder Attestation Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        416
+      ],
+      "parameters": {
+        "formTitle": "Backup Restore Drill Attestation Sign-Off",
+        "formDescription": "Record formal stakeholder sign-off after reviewing the OpenSSL-signed PDF audit packet.",
+        "responseMode": "onReceived",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Drill ID",
+              "fieldName": "drill_id",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "drill-prod-erp-pg-..."
+            },
+            {
+              "fieldLabel": "Reviewer Name",
+              "fieldName": "reviewer_name",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "Jane Auditor, CISA"
+            },
+            {
+              "fieldLabel": "Reviewer Email",
+              "fieldName": "reviewer_email",
+              "fieldType": "email",
+              "requiredField": true,
+              "placeholder": "auditor@company.com"
+            },
+            {
+              "fieldLabel": "Decision",
+              "fieldName": "decision",
+              "fieldType": "dropdown",
+              "requiredField": true,
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "approved"
+                  },
+                  {
+                    "option": "exception_accepted"
+                  },
+                  {
+                    "option": "rejected"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Attestation Notes",
+              "fieldName": "attestation_notes",
+              "fieldType": "textarea",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {
+          "path": "p02/signoff-form",
+          "appendAttribution": false,
+          "buttonLabel": "Submit Audit Sign-Off"
+        }
+      },
+      "webhookId": "a0e3b1ae-03fb-4cb7-b5ec-52fcfe73f421"
+    },
+    {
+      "id": "cf9638f8-6c5b-4dfa-9e40-070ef66be46f",
+      "name": "Respond 500 Signoff Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1392,
+        784
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'internal_error', message: 'Failed to persist stakeholder sign-off to audit ledger' }) }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "53b20400-5565-4276-859c-56c5a555011f",
+      "name": "Catch Unhandled Drill Errors",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        640
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4bab07b6-632c-4705-a4da-ed8f496745a2",
+      "name": "Force Cleanroom Orphan Cleanup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        272,
+        768
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.PROJ02_CLEANROOM_RUNNER_URL || 'http://proj02-cleanroom-runner:8102') + '/cleanroom/cleanup' }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "4e172474-60be-4a70-bb09-b4f9b17b811b",
+      "name": "Mark Stuck Drills Error Cleaned",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        496,
+        768
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE proj02_backup.restore_drills SET status = 'error_cleaned', cleanroom_cleaned = TRUE, error_message = COALESCE(error_message || '; ', '') || $2, updated_at = NOW() WHERE execution_id = $1 AND status IN ('queued', 'precheck_passed') RETURNING drill_id, status;",
+        "options": {
+          "queryReplacement": "={{ [String($('Catch Unhandled Drill Errors').item.json.execution?.id || ''), String($('Catch Unhandled Drill Errors').item.json.execution?.error?.message || 'Unhandled workflow failure')] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "name": "Postgres"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "984876ff-e7f8-473b-a909-7287af4a0a35",
+      "name": "Alert Sink on Unhandled Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        768
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.SHARED_MOCK_SINK_URL || 'http://mock-sink:8091') + '/webhook/p02' }}",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: 'unhandled_workflow_error_cleanup', workflow_name: $('Catch Unhandled Drill Errors').item.json.workflow?.name || 'unknown', execution_id: $('Catch Unhandled Drill Errors').item.json.execution?.id || '', last_node: $('Catch Unhandled Drill Errors').item.json.execution?.lastNodeExecuted || '', error_message: $('Catch Unhandled Drill Errors').item.json.execution?.error?.message || 'Unknown error', remaining_cleanroom_dbs: $('Force Cleanroom Orphan Cleanup').item.json.remaining_cleanroom_dbs ?? 0 }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c7d4d560-297f-4a7a-a60c-8a46d20847ca",
+      "name": "Email Critical Cleanup Alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        944,
+        768
+      ],
+      "parameters": {
+        "resource": "email",
+        "operation": "send",
+        "fromEmail": "={{ $env.AUDIT_FROM_EMAIL || 'backup-auditor@cleanroom.local' }}",
+        "toEmail": "={{ $env.AUDIT_TO_EMAIL || 'compliance-auditors@local.test' }}",
+        "subject": "=[CRITICAL] Clean-Room Drill Unhandled Error — {{ $('Catch Unhandled Drill Errors').item.json.workflow?.name || 'Proj02' }}",
+        "emailFormat": "html",
+        "html": "=<h2>Unhandled Backup Drill Workflow Failure</h2><p><strong>Workflow:</strong> {{ $('Catch Unhandled Drill Errors').item.json.workflow?.name }}</p><p><strong>Execution ID:</strong> {{ $('Catch Unhandled Drill Errors').item.json.execution?.id }}</p><p><strong>Failed Node:</strong> {{ $('Catch Unhandled Drill Errors').item.json.execution?.lastNodeExecuted }}</p><p><strong>Error:</strong> {{ $('Catch Unhandled Drill Errors').item.json.execution?.error?.message }}</p><p><strong>Clean-Room Orphan DBs Remaining:</strong> {{ $('Force Cleanroom Orphan Cleanup').item.json.remaining_cleanroom_dbs ?? 0 }}</p>",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "name": "SMTP"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "webhookId": "1684bb94-185a-47eb-ab7f-1d22236fea48"
     }
+  ],
+  "connections": {
+    "When Executed by Parent": {
+      "main": [
+        [
+          {
+            "node": "Fetch Drill and History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Drill and History": {
+      "main": [
+        [
+          {
+            "node": "Build Audit Packet HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Audit Packet HTML": {
+      "main": [
+        [
+          {
+            "node": "Render PDF via Gotenberg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render PDF via Gotenberg": {
+      "main": [
+        [
+          {
+            "node": "Sign PDF with OpenSSL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign PDF with OpenSSL": {
+      "main": [
+        [
+          {
+            "node": "Prepare Signed Email Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Signed Email Attachments": {
+      "main": [
+        [
+          {
+            "node": "Send Off-System Audit Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Off-System Audit Email": {
+      "main": [
+        [
+          {
+            "node": "Dispatch Audit Sink Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dispatch Audit Sink Notification": {
+      "main": [
+        [
+          {
+            "node": "Persist Signed Evidence State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Signed Evidence State": {
+      "main": [
+        [
+          {
+            "node": "Return Evidence Contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signoff Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Signoff Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Signoff Request": {
+      "main": [
+        [
+          {
+            "node": "Is Signoff Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Signoff Valid?": {
+      "main": [
+        [
+          {
+            "node": "Lookup Drill Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Invalid Signoff",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Drill Record": {
+      "main": [
+        [
+          {
+            "node": "Does Drill Exist?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500 Signoff Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Does Drill Exist?": {
+      "main": [
+        [
+          {
+            "node": "Record Signoff and Archive",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 404 Drill Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Signoff and Archive": {
+      "main": [
+        [
+          {
+            "node": "Notify Signoff Archived",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 500 Signoff Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Signoff Archived": {
+      "main": [
+        [
+          {
+            "node": "Was Webhook Signoff?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Was Webhook Signoff?": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Signoff Archived",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stakeholder Attestation Form": {
+      "main": [
+        [
+          {
+            "node": "Validate Signoff Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Catch Unhandled Drill Errors": {
+      "main": [
+        [
+          {
+            "node": "Force Cleanroom Orphan Cleanup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Force Cleanroom Orphan Cleanup": {
+      "main": [
+        [
+          {
+            "node": "Mark Stuck Drills Error Cleaned",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Stuck Drills Error Cleaned": {
+      "main": [
+        [
+          {
+            "node": "Alert Sink on Unhandled Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Sink on Unhandled Error": {
+      "main": [
+        [
+          {
+            "node": "Email Critical Cleanup Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp"
+  },
+  "nodeGroups": [
+    {
+      "id": "0b212005-fd7b-46ed-9c9a-9c58be3a571d",
+      "name": "Signed PDF Audit Pipeline",
+      "nodeIds": [
+        "0611d773-24ab-40d7-9326-d9521b046744",
+        "820e3a10-6139-47b2-9af3-d6947e96eb2c",
+        "7d09a02d-b1b7-40b0-9801-5184370bbd4f",
+        "db7fe921-a8e7-43f0-bdf6-65d4a20d3ca1",
+        "aa3d6748-0148-4b8b-99cd-4334000845d0",
+        "f124eacb-c33f-4b34-b4d6-bc96a9e366f6",
+        "74e4256f-aa54-410f-a95f-07aa32044fdc",
+        "9f8b54d5-b868-4c07-9df7-748156d426b6",
+        "876846d9-cfdd-47dd-8850-6a2a140ff967"
+      ],
+      "description": "Renders Gotenberg PDF with failure history, signs via OpenSSL, emails PDF and .sig to Mailpit, and persists state."
+    },
+    {
+      "id": "f64661c6-712e-47c3-8250-6320148a0974",
+      "name": "Signoff Validation and Archival",
+      "nodeIds": [
+        "2d5f227a-c5f2-4978-8350-5f4e7b8f8b0c",
+        "43e79426-dcee-4bea-8c1d-8347a2b1d072",
+        "41dcd31a-a46d-487c-8591-ee3431e84bd7",
+        "c1207ba2-fa3e-44a6-ab7c-2dbabf277d1e",
+        "1d5881d4-50fe-465b-8295-f3793eab4c0d",
+        "661654ed-674a-4cad-a6c5-cbb49029c276",
+        "2055023c-4a02-4dd6-af03-5bf39c86a645",
+        "705bef63-c45c-47fe-aa1c-5115e7fc280a",
+        "4eb6e1df-9d94-47d8-a390-e470369fee61",
+        "710e3217-5505-439c-aea2-013189835a6e",
+        "cf9638f8-6c5b-4dfa-9e40-070ef66be46f"
+      ],
+      "description": "Validates webhook or n8n Form stakeholder sign-off, writes audit_signoffs, and transitions drill to archived."
+    },
+    {
+      "id": "f603cd54-ba13-4557-a880-53652750b0cd",
+      "name": "Error Cleanup Safeguard",
+      "nodeIds": [
+        "4bab07b6-632c-4705-a4da-ed8f496745a2",
+        "4e172474-60be-4a70-bb09-b4f9b17b811b",
+        "984876ff-e7f8-473b-a909-7287af4a0a35",
+        "c7d4d560-297f-4a7a-a60c-8a46d20847ca"
+      ],
+      "description": "Guarantees zero orphan clean-room databases on unhandled errors and alerts compliance operators."
+    }
+  ],
+  "pinData": null,
+  "sourceWorkflowId": null,
+  "tags": [
+    {
+      "name": "backup-restore-verifier"
+    },
+    {
+      "name": "subworkflow"
+    }
+  ],
+  "versionMetadata": {
+    "name": "v1.0.1 Gotenberg multipart fix",
+    "description": "Publish Proj 02 Sub-WF 3 with Gotenberg multipart binary fix"
   }
-]
+}

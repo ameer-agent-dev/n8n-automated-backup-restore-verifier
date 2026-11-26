@@ -26,7 +26,12 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY app.py /app/app.py
 
-RUN mkdir -p /var/lib/proj02-keys && chmod 700 /var/lib/proj02-keys
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /var/lib/proj02-keys \
+    && chmod 700 /var/lib/proj02-keys \
+    && chown -R appuser:appuser /app /var/lib/proj02-keys
+
+USER appuser
 
 EXPOSE 8102
 

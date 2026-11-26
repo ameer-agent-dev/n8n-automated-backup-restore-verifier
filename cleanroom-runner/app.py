@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -21,14 +22,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-app = FastAPI(
-    title="Project 02 Clean-Room Backup Restore & OpenSSL Audit Runner",
-    version="1.0.0",
-)
-
 MINIO_ENDPOINT_URL = os.environ.get("MINIO_ENDPOINT_URL", "http://minio:9000")
 MINIO_ACCESS_KEY = os.environ.get("MINIO_ROOT_USER", "minioadmin")
 MINIO_SECRET_KEY = os.environ.get("MINIO_ROOT_PASSWORD", "")
+MINIO_BACKUP_BUCKET = os.environ.get("MINIO_BACKUP_BUCKET", "backups-immutable")
 CLEANROOM_PG_HOST = os.environ.get("CLEANROOM_PG_HOST", "proj02-cleanroom-pg")
 CLEANROOM_PG_PORT = int(os.environ.get("CLEANROOM_PG_PORT", "5432"))
 CLEANROOM_PG_USER = os.environ.get("CLEANROOM_PG_USER", "cleanroom_admin")
@@ -45,6 +42,19 @@ FORBIDDEN_SQL_RE = re.compile(
 )
 
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_signing_keypair()
+    yield
+
+
+app = FastAPI(
+    title="Clean-Room Backup Restore & OpenSSL Audit Runner",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+
 def _s3_client():
     return boto3.client(
         "s3",
@@ -57,14 +67,17 @@ def _s3_client():
 
 
 def _pg_connect(dbname: str = "postgres", readonly: bool = False):
-    conn = psycopg2.connect(
-        host=CLEANROOM_PG_HOST,
-        port=CLEANROOM_PG_PORT,
-        user=CLEANROOM_PG_USER,
-        password=CLEANROOM_PG_PASSWORD,
-        dbname=dbname,
-        connect_timeout=10,
-    )
+    kwargs: dict[str, Any] = {
+        "host": CLEANROOM_PG_HOST,
+        "port": CLEANROOM_PG_PORT,
+        "user": CLEANROOM_PG_USER,
+        "password": CLEANROOM_PG_PASSWORD,
+        "dbname": dbname,
+        "connect_timeout": 10,
+    }
+    if readonly:
+        kwargs["options"] = "-c statement_timeout=15000"
+    conn = psycopg2.connect(**kwargs)
     if readonly:
         conn.set_session(readonly=True, autocommit=False)
     return conn
@@ -139,13 +152,8 @@ def _drop_cleanroom_db(db_name: str) -> bool:
         conn.close()
 
 
-@app.on_event("startup")
-def on_startup() -> None:
-    ensure_signing_keypair()
-
-
 class PrecheckRequest(BaseModel):
-    bucket: str = "backups-immutable"
+    bucket: str = MINIO_BACKUP_BUCKET
     object_key: str
     canary_key: str
     manifest_key: str
@@ -155,7 +163,7 @@ class PrecheckRequest(BaseModel):
 
 class CleanroomRestoreRequest(BaseModel):
     drill_id: str
-    bucket: str = "backups-immutable"
+    bucket: str = MINIO_BACKUP_BUCKET
     object_key: str
     expected_tables: dict[str, dict[str, int]] | str = Field(default_factory=dict)
     smoke_query: str = "SELECT 1 AS ok"
@@ -174,7 +182,7 @@ def health() -> dict[str, Any]:
     active_dbs = _list_cleanroom_dbs()
     minio_ok = False
     try:
-        _s3_client().head_bucket(Bucket="backups-immutable")
+        _s3_client().head_bucket(Bucket=MINIO_BACKUP_BUCKET)
         minio_ok = True
     except Exception:
         minio_ok = False
@@ -184,6 +192,7 @@ def health() -> dict[str, Any]:
         "port": 8102,
         "cleanroom_pg": "healthy",
         "minio_backups_bucket": "reachable" if minio_ok else "unreachable",
+        "minio_bucket_name": MINIO_BACKUP_BUCKET,
         "openssl_version": openssl_ver,
         "pg_restore_version": pg_restore_ver,
         "public_key_sha256": fingerprint,
