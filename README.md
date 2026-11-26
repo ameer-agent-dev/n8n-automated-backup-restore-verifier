@@ -21,17 +21,15 @@ This n8n workflow automates the full restore drill on a schedule. It checks S3 O
 
 ## How It Works
 
-```mermaid
-flowchart TD
-    A["Weekly Schedule or Manual Trigger"] --> B["Verify Object Lock, Canary Age, and SHA-256 Manifest"]
-    B -->|"Precheck Failed"| F["Render Failure Evidence Packet and Alert"]
-    B -->|"Precheck Passed"| C["Restore Dump into Throwaway Clean-Room Postgres"]
-    C --> D["Run Read-Only Row Counts, Smoke SQL, and RTO Drift Check"]
-    D --> E["Unconditionally Drop Throwaway Database and Temp Files"]
-    E --> G["Render PDF via Gotenberg and Sign with OpenSSL RSA"]
-    G --> H["Archive Packet to Immutable MinIO and Email Auditors"]
-    H --> I["Capture Stakeholder Attestation via Form or Webhook"]
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg">
+    <img alt="Architecture Diagram" src="docs/architecture-light.svg" width="100%">
+  </picture>
+</p>
+
+*Source: [docs/architecture.mmd](docs/architecture.mmd)*
 
 - **Pre-restore integrity checks:** Confirms S3 Object Lock governance/compliance retention, checks canary timestamp freshness, and validates SHA-256 checksums before downloading dumps.
 - **Isolated clean-room restore:** Runs `pg_restore` into an ephemeral database on an internal-only Docker network with read-only SQL assertions and a 15-second statement timeout, then wipes all temporary state in a `finally` block.

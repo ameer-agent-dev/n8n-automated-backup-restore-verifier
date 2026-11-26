@@ -1,0 +1,9 @@
+flowchart TD
+    A["Weekly Schedule or Manual Trigger"] --> B["Verify Object Lock, Canary Age, and SHA-256 Manifest"]
+    B -->|Precheck Failed| F["Render Failure Evidence Packet and Alert"]
+    B -->|Precheck Passed| C["Restore Dump into Throwaway Clean-Room Postgres"]
+    C --> D["Run Read-Only Row Counts, Smoke SQL, and RTO Drift Check"]
+    D --> E["Unconditionally Drop Throwaway Database and Temp Files"]
+    E --> G["Render PDF via Gotenberg and Sign with OpenSSL RSA"]
+    G --> H["Archive Packet to Immutable MinIO and Email Auditors"]
+    H --> I["Capture Stakeholder Attestation via Form or Webhook"]
