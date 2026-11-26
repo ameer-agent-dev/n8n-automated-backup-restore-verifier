@@ -72,7 +72,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Rejects malformed payloads early with HTTP 400 before touching storage.",
+      "notesInFlow": true
     },
     {
       "id": "f193d9a1-9c41-4ea3-a09e-2f07bb3bff95",
@@ -99,7 +101,9 @@
       "maxTries": 3,
       "waitBetweenTries": 1000,
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "b4aea4f4-5b6a-4d86-a63a-093cf440aa5a",
@@ -130,7 +134,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "a7b32e24-3cd8-4034-9ea9-9586e6273cfb",
@@ -156,7 +162,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "1e068caf-b7e1-4189-9b4f-2a5db1ec60dc",
@@ -187,7 +195,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "393c671a-88e4-41aa-8bfe-becaae6c0f17",
@@ -328,7 +338,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "f41cdd1b-d672-4848-89d0-12e93a2bd00d",
@@ -454,7 +466,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "b64ddd22-abf8-4aaf-8dd1-6df8259d9aba",
@@ -574,7 +588,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "f368192a-1341-4a90-8d68-d7f07075b311",
@@ -711,7 +727,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Branches execution based on the validated guardrail condition.",
+      "notesInFlow": true
     },
     {
       "id": "0442c78f-2cda-42b1-8103-eb6eea4202d6",
@@ -758,7 +776,9 @@
           ],
           "combinator": "and"
         }
-      }
+      },
+      "notes": "Short-circuits duplicate events cleanly without re-running side effects.",
+      "notesInFlow": true
     },
     {
       "id": "52c0fe89-720a-49e1-a2c3-9d716f805833",
@@ -848,6 +868,54 @@
         "options": {
           "responseCode": 500
         }
+      }
+    },
+    {
+      "id": "63442e9a-69b7-4620-9893-9d0649febd5f",
+      "name": "Section 1: Drill Trigger & Baseline",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Drill Trigger & Baseline\nLoads target config and rolling 30-day RTO baseline from Postgres.",
+        "width": 1072,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "b51d05b2-de24-4cc1-82de-805e12f4b391",
+      "name": "Section 2: Precheck & Clean-Room",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Precheck & Clean-Room\nVerifies Object Lock and restores the dump into an isolated database.",
+        "width": 1072,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "8d51c57b-5c64-487e-a10e-bea35d303fd0",
+      "name": "Section 3: RTO Drift & Audit Packet",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2208,
+        -208
+      ],
+      "parameters": {
+        "content": "### 3. RTO Drift & Audit Packet\nFlags slow restores above 1.5x baseline and generates the signed PDF.",
+        "width": 1072,
+        "height": 144,
+        "color": 3
       }
     }
   ],

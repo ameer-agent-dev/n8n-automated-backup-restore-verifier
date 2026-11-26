@@ -79,7 +79,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Calls the external endpoint with explicit timeouts and error handling.",
+      "notesInFlow": true
     },
     {
       "id": "e6c0f358-de8c-4c6f-9e51-ce458169a7e1",
@@ -104,7 +106,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "765326b1-8b4c-46ce-bac0-31b10dccf5a5",
@@ -188,6 +192,38 @@
             }
           ]
         }
+      }
+    },
+    {
+      "id": "7237012d-f239-420b-9be5-b9d892ed1ca0",
+      "name": "Section 1: Immutability & Canary Check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Immutability & Canary Check\nVerifies S3 Object Lock retention, canary age, and SHA-256 manifest.",
+        "width": 432,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "75b270dd-e7ef-408b-9e03-dbd483c3b1e8",
+      "name": "Section 2: Precheck Ledger Update",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        464,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Precheck Ledger Update\nPersists pass or fail telemetry so bad backups stop before restore.",
+        "width": 432,
+        "height": 144,
+        "color": 3
       }
     }
   ],

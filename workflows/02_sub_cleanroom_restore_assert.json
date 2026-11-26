@@ -75,7 +75,9 @@
       },
       "retryOnFail": true,
       "maxTries": 2,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Calls the external endpoint with explicit timeouts and error handling.",
+      "notesInFlow": true
     },
     {
       "id": "817110fa-99f0-4997-bc56-2b0bd99d80fa",
@@ -100,7 +102,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "1b2fd752-bd2f-4cf9-8eec-0abff4469704",
@@ -178,6 +182,38 @@
             }
           ]
         }
+      }
+    },
+    {
+      "id": "c348393f-bf1b-4fc6-94df-1573481a913c",
+      "name": "Section 1: Isolated Restore",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. Isolated Restore\nRuns pg_restore and read-only SQL checks inside a throwaway database.",
+        "width": 432,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "2071bc39-abcd-47ea-8ee5-1fc400771f88",
+      "name": "Section 2: Cleanup Verification",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        464,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Cleanup Verification\nConfirms zero orphan databases remain and records restore duration.",
+        "width": 432,
+        "height": 144,
+        "color": 7
       }
     }
   ],

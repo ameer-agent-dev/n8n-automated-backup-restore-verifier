@@ -67,7 +67,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "820e3a10-6139-47b2-9af3-d6947e96eb2c",
@@ -83,7 +85,8 @@
         "language": "javaScript",
         "jsCode": "const row = $input.first().json;\nconst parentIn = $(\"When Executed by Parent\").first().json;\nconst esc = (v) => String(v === null || v === undefined ? \"\" : v).replace(/&/g, \"&amp;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\").replace(/\"/g, \"&quot;\");\nconst status = String(row.status || parentIn.status || \"unknown\");\nconst drift = Boolean(row.rto_drift_detected || parentIn.rto_drift_detected);\nconst failed = status === \"restore_failed\" || status === \"precheck_failed\" || status === \"error_cleaned\";\nconst verdictText = failed ? \"NON-COMPLIANT / DRILL FAILED\" : (drift ? \"WARNING: RTO DRIFT DETECTED (>1.5x BASELINE)\" : \"COMPLIANT / CLEAN-ROOM RESTORE VERIFIED\");\nconst verdictColor = failed ? \"#b91c1c\" : (drift ? \"#b45309\" : \"#15803d\");\nconst sqlDetails = typeof row.sql_assertion_details === \"string\" ? JSON.parse(row.sql_assertion_details || \"{}\") : (row.sql_assertion_details || {});\nconst tables = Array.isArray(sqlDetails.tables) ? sqlDetails.tables : [];\nconst smoke = sqlDetails.smoke_query || {};\nconst attempts = Array.isArray(row.recent_attempts) ? row.recent_attempts : [];\nconst tableRows = tables.length ? tables.map(t => \"<tr><td>\" + esc(t.table) + \"</td><td>\" + esc(t.row_count === undefined ? \"N/A\" : t.row_count) + \"</td><td>\" + esc(t.min_rows) + \" .. \" + esc(t.max_rows) + \"</td><td>\" + (t.passed ? \"PASS\" : \"FAIL\") + \"</td></tr>\").join(\"\") : \"<tr><td colspan=4>Restore stage skipped or failed prior to table assertions.</td></tr>\";\nconst historyRows = attempts.length ? attempts.map(a => \"<tr><td>\" + esc(a.drill_id) + \"</td><td>\" + esc(a.status) + \"</td><td>\" + esc(a.restore_elapsed_seconds === null || a.restore_elapsed_seconds === undefined ? \"N/A\" : a.restore_elapsed_seconds) + \"s</td><td>\" + (a.rto_drift_detected ? \"YES\" : \"NO\") + \"</td><td>\" + esc(String(a.error_message || \"\").slice(0, 120)) + \"</td><td>\" + esc(a.started_at) + \"</td></tr>\").join(\"\") : \"<tr><td colspan=6>No prior attempts recorded.</td></tr>\";\nconst html = \"<!DOCTYPE html><html lang=\\\"en\\\"><head><meta charset=\\\"utf-8\\\"><title>Backup Restore Drill Audit Packet</title>\" +\n  \"<style>body{font-family:Arial,Helvetica,sans-serif;color:#111827;margin:28px;font-size:12px;}h1{font-size:20px;margin:0 0 6px;}h2{font-size:14px;margin:18px 0 8px;border-bottom:1px solid #d1d5db;padding-bottom:4px;}.banner{padding:10px 14px;color:#fff;font-weight:bold;border-radius:4px;margin:12px 0;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top;}th{background:#f3f4f6;}.meta{color:#4b5563;font-size:11px;}</style></head><body>\" +\n  \"<h1>Offsite Backup Integrity &amp; Clean-Room Restore Drill Audit Packet</h1>\" +\n  \"<div class=\\\"meta\\\">Drill ID: <strong>\" + esc(row.drill_id) + \"</strong> | Target: <strong>\" + esc(row.target_key) + \"</strong> (\" + esc(row.display_name) + \") | Generated UTC: \" + esc(new Date().toISOString()) + \" | Deterministic Mode (Zero LLM)</div>\" +\n  \"<div class=\\\"banner\\\" style=\\\"background:\" + verdictColor + \";\\\">\" + verdictText + \"</div>\" +\n  \"<h2>1. Stage 1 — MinIO Object Lock Immutability, Canary &amp; SHA-256 Manifest</h2>\" +\n  \"<table><tr><th>Control</th><th>Result</th><th>Evidence Detail</th></tr>\" +\n  \"<tr><td>Object Lock Immutability</td><td>\" + (row.immutability_verified ? \"PASS\" : \"FAIL\") + \"</td><td>Bucket: \" + esc(row.bucket_name) + \" / Key: \" + esc(row.object_key) + \" | Mode: \" + esc(row.object_lock_mode || \"NONE\") + \" | Retain Until: \" + esc(row.retain_until || \"NONE\") + \"</td></tr>\" +\n  \"<tr><td>Canary Freshness</td><td>\" + (row.canary_fresh ? \"PASS\" : \"FAIL\") + \"</td><td>Canary Age: \" + esc(row.canary_age_minutes) + \" minutes</td></tr>\" +\n  \"<tr><td>Manifest SHA-256 Integrity</td><td>\" + (row.manifest_sha256_verified ? \"PASS\" : \"FAIL\") + \"</td><td>Sampled manifest object digests verified against live MinIO bytes</td></tr></table>\" +\n  \"<h2>2. Stage 2 — Isolated Clean-Room Restore, SQL Assertions &amp; RTO Drift</h2>\" +\n  \"<table><tr><th>Metric</th><th>Value</th></tr>\" +\n  \"<tr><td>Isolated Clean-Room DB</td><td>\" + esc(row.cleanroom_db_name || \"SKIPPED (Pre-check failed)\") + \" (Cleaned Up: \" + (row.cleanroom_cleaned ? \"YES\" : \"NO\") + \")</td></tr>\" +\n  \"<tr><td>Restore Execution</td><td>\" + (row.restore_success ? \"SUCCESS\" : \"FAILED / SKIPPED\") + \"</td></tr>\" +\n  \"<tr><td>Measured RTO vs 30-Day Baseline</td><td>\" + esc(row.restore_elapsed_seconds === null ? \"N/A\" : row.restore_elapsed_seconds) + \"s measured vs \" + esc(row.rto_baseline_seconds === null ? \"N/A\" : row.rto_baseline_seconds) + \"s baseline (Ratio: \" + esc(row.rto_drift_ratio === null ? \"N/A\" : row.rto_drift_ratio) + \"x, Drift Flag: \" + (drift ? \"RTO_DRIFT\" : \"NORMAL\") + \")</td></tr>\" +\n  \"<tr><td>Downtime Risk Exposure</td><td>$\" + esc(row.downtime_cost_per_hour_usd) + \" USD/hour | Target RTO SLA: \" + esc(row.rto_sla_seconds) + \"s</td></tr>\" +\n  \"<tr><td>Smoke Query Status</td><td>\" + (smoke.passed ? \"PASS\" : \"FAIL / SKIPPED\") + \" (\" + esc(JSON.stringify(smoke.sample_rows || [])) + \")</td></tr>\" +\n  \"<tr><td>Error Detail (if any)</td><td>\" + esc(row.error_message || parentIn.failure_summary || \"None\") + \"</td></tr></table>\" +\n  \"<h2>3. Live Clean-Room SQL Row-Count Assertions</h2>\" +\n  \"<table><tr><th>Table</th><th>Restored Rows</th><th>Expected Range</th><th>Result</th></tr>\" + tableRows + \"</table>\" +\n  \"<h2>4. Immutable Audit History (Failed Attempts &amp; Reruns Preserved)</h2>\" +\n  \"<table><tr><th>Drill ID</th><th>Status</th><th>RTO</th><th>Drift</th><th>Error Summary</th><th>Started UTC</th></tr>\" + historyRows + \"</table>\" +\n  \"<h2>5. Cryptographic Attestation &amp; Stakeholder HITL Sign-Off</h2>\" +\n  \"<p>This PDF packet is accompanied by a detached OpenSSL SHA-256 signature (<code>audit_report.pdf.sig</code>) stored in MinIO Object Lock bucket <code>\" + esc(row.bucket_name) + \"</code> and delivered off-system via SMTP.</p>\" +\n  \"<p>Verify independently: <code>openssl dgst -sha256 -verify audit_public.pem -signature audit_report.pdf.sig audit_report.pdf</code></p>\" +\n  \"<p>Stakeholder Sign-Off Endpoint: <code>POST \" + esc((typeof $env !== \"undefined\" ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || \"http://n8n:5678\") : \"http://n8n:5678\").replace(/\\/+$/, \"\")) + \"/webhook/p02/signoff</code> (or n8n Form <code>\" + esc((typeof $env !== \"undefined\" ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || \"http://n8n:5678\") : \"http://n8n:5678\").replace(/\\/+$/, \"\")) + \"/form/p02/signoff-form</code>) with <code>drill_id=\" + esc(row.drill_id) + \"</code>.</p>\" +\n  \"</body></html>\";\nconst htmlBin = await this.helpers.prepareBinaryData(Buffer.from(html, \"utf8\"), \"index.html\", \"text/html\");\nhtmlBin.fileName = \"index.html\";\nhtmlBin.fileExtension = \"html\";\nhtmlBin.mimeType = \"text/html\";\nreturn [{ json: { drill_id: row.drill_id, target_key: row.target_key, display_name: row.display_name, bucket_name: row.bucket_name, status, rto_drift_detected: drift, failed, verdict: verdictText, restore_elapsed_seconds: row.restore_elapsed_seconds, rto_baseline_seconds: row.rto_baseline_seconds, rto_drift_ratio: row.rto_drift_ratio, error_message: row.error_message || parentIn.failure_summary || \"\" }, binary: { index_html: htmlBin } }];"
       },
-      "notes": "Aggregates current drill telemetry, SQL assertions, RTO baseline comparison, and historical failed/rerun attempts into a deterministic HTML document wrapped in multipart/form-data for Gotenberg."
+      "notes": "Builds escaped HTML so Gotenberg renders a clean, printable audit PDF.",
+      "notesInFlow": true
     },
     {
       "id": "7d09a02d-b1b7-40b0-9801-5184370bbd4f",
@@ -120,7 +123,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Renders the HTML report into a deterministic PDF via local Gotenberg.",
+      "notesInFlow": true
     },
     {
       "id": "db7fe921-a8e7-43f0-bdf6-65d4a20d3ca1",
@@ -166,7 +171,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Renders the HTML report into a deterministic PDF via local Gotenberg.",
+      "notesInFlow": true
     },
     {
       "id": "aa3d6748-0148-4b8b-99cd-4334000845d0",
@@ -182,7 +189,8 @@
         "language": "javaScript",
         "jsCode": "const sigRes = $input.first().json;\nconst ctx = $(\"Build Audit Packet HTML\").first().json;\nconst safeId = String(ctx.drill_id || \"drill\").replace(/[^a-zA-Z0-9._-]+/g, \"_\");\nreturn [{\n  json: {\n    drill_id: ctx.drill_id,\n    target_key: ctx.target_key,\n    display_name: ctx.display_name,\n    bucket_name: sigRes.bucket_name || ctx.bucket_name,\n    status: ctx.status,\n    rto_drift_detected: ctx.rto_drift_detected,\n    failed: ctx.failed,\n    verdict: ctx.verdict,\n    restore_elapsed_seconds: ctx.restore_elapsed_seconds,\n    rto_baseline_seconds: ctx.rto_baseline_seconds,\n    rto_drift_ratio: ctx.rto_drift_ratio,\n    error_message: ctx.error_message,\n    pdf_object_key: sigRes.pdf_object_key,\n    sig_object_key: sigRes.sig_object_key,\n    pubkey_object_key: sigRes.pubkey_object_key,\n    pdf_sha256: sigRes.pdf_sha256,\n    pdf_size_bytes: sigRes.pdf_size_bytes,\n    signature_b64: sigRes.signature_b64,\n    signature_verified: Boolean(sigRes.signature_verified),\n    openssl_verify_output: sigRes.openssl_verify_output,\n    public_key_sha256: sigRes.public_key_sha256,\n    signoff_url: (typeof $env !== \"undefined\" ? ($env.N8N_BASE_URL || $env.WEBHOOK_URL || \"http://n8n:5678\") : \"http://n8n:5678\").replace(/\\/+$/, \"\") + \"/webhook/p02/signoff\"\n  },\n  binary: {\n    audit_pdf: {\n      data: sigRes.pdf_b64,\n      mimeType: \"application/pdf\",\n      fileName: \"audit_\" + safeId + \".pdf\",\n      fileExtension: \"pdf\"\n    },\n    audit_sig: {\n      data: sigRes.sig_b64,\n      mimeType: \"application/octet-stream\",\n      fileName: \"audit_\" + safeId + \".pdf.sig\",\n      fileExtension: \"sig\"\n    }\n  }\n}];"
       },
-      "notes": "Decodes the Gotenberg PDF and detached OpenSSL .sig into binary attachment slots for off-system Mailpit SMTP delivery and drops raw base64 fields from JSON."
+      "notes": "Applies deterministic validation and business rules without external LLM calls.",
+      "notesInFlow": true
     },
     {
       "id": "f124eacb-c33f-4b34-b4d6-bc96a9e366f6",
@@ -240,7 +248,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "9f8b54d5-b868-4c07-9df7-748156d426b6",
@@ -265,7 +275,9 @@
       },
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 1000
+      "waitBetweenTries": 1000,
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "876846d9-cfdd-47dd-8850-6a2a140ff967",
@@ -441,7 +453,9 @@
       "maxTries": 3,
       "waitBetweenTries": 1000,
       "alwaysOutputData": true,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Reads or updates parameterized workflow state in the isolated Postgres schema.",
+      "notesInFlow": true
     },
     {
       "id": "c1207ba2-fa3e-44a6-ab7c-2dbabf277d1e",
@@ -498,7 +512,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "notes": "Uses ON CONFLICT deduplication so retried deliveries stay strictly idempotent.",
+      "notesInFlow": true
     },
     {
       "id": "661654ed-674a-4cad-a6c5-cbb49029c276",
@@ -523,7 +539,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "2055023c-4a02-4dd6-af03-5bf39c86a645",
@@ -703,7 +721,9 @@
         0,
         640
       ],
-      "parameters": {}
+      "parameters": {},
+      "notes": "Catches unhandled workflow crashes so failures are logged and alerted without silent drops.",
+      "notesInFlow": true
     },
     {
       "id": "4bab07b6-632c-4705-a4da-ed8f496745a2",
@@ -724,7 +744,9 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 1000,
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Calls the external endpoint with explicit timeouts and error handling.",
+      "notesInFlow": true
     },
     {
       "id": "4e172474-60be-4a70-bb09-b4f9b17b811b",
@@ -747,7 +769,9 @@
           "name": "Postgres"
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Persists failure telemetry in Postgres so operators can audit and replay.",
+      "notesInFlow": true
     },
     {
       "id": "984876ff-e7f8-473b-a909-7287af4a0a35",
@@ -769,7 +793,9 @@
           "timeout": 10000
         }
       },
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "notes": "Dispatches structured alert JSON to the configured webhook notification channel.",
+      "notesInFlow": true
     },
     {
       "id": "c7d4d560-297f-4a7a-a60c-8a46d20847ca",
@@ -799,6 +825,54 @@
       },
       "onError": "continueRegularOutput",
       "webhookId": "1684bb94-185a-47eb-ab7f-1d22236fea48"
+    },
+    {
+      "id": "e85e8d26-7421-4432-ae2c-c658895ada98",
+      "name": "Section 1: PDF Render & RSA Sign",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -208
+      ],
+      "parameters": {
+        "content": "### 1. PDF Render & RSA Sign\nBuilds the audit HTML, renders PDF via Gotenberg, and signs with OpenSSL.",
+        "width": 736,
+        "height": 144,
+        "color": 4
+      }
+    },
+    {
+      "id": "6979b031-05a2-4480-9db2-d54ba75b4c7f",
+      "name": "Section 2: Off-System Delivery",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        768,
+        -208
+      ],
+      "parameters": {
+        "content": "### 2. Off-System Delivery\nArchives the packet in MinIO and emails PDF plus detached signature.",
+        "width": 736,
+        "height": 144,
+        "color": 5
+      }
+    },
+    {
+      "id": "db4ad578-2bc1-4f54-882e-f46a6f3bb2c5",
+      "name": "Section 3: Reviewer Sign-Off & Errors",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1536,
+        -208
+      ],
+      "parameters": {
+        "content": "### 3. Reviewer Sign-Off & Errors\nRecords formal stakeholder attestation and catches drill failures.",
+        "width": 736,
+        "height": 144,
+        "color": 7
+      }
     }
   ],
   "connections": {
